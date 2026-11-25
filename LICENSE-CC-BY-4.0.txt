@@ -1,0 +1,17 @@
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+Canonical License Text: https://creativecommons.org/licenses/by/4.0/legalcode
+Human-Readable Summary: https://creativecommons.org/licenses/by/4.0/
+
+Scope:
+Applies to all original non-code assets created for 《永昌烽灯 · Beacon of Yongchang》
+by team 奇点砚ELIDOT in 2026, including:
+- Original game cover artwork (materials/cover_16x9.png) and real gameplay screenshots
+- Original narrative text, chapter briefings, historical inscriptions, and devlogs
+- Original procedural audio compositions and demonstration video recordings
+
+You are free to Share (copy and redistribute the material in any medium or format)
+and Adapt (remix, transform, and build upon the material for any purpose, even
+commercially), provided you give appropriate credit ("奇点砚ELIDOT — 永昌烽灯 / Beacon of Yongchang"),
+provide a link to the CC BY 4.0 license (https://creativecommons.org/licenses/by/4.0/),
+and indicate if changes were made.

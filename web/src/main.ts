@@ -1,0 +1,656 @@
+import './style.css';
+import {
+  createGameState,
+  drainAudioEvents,
+  fireCrossbow,
+  igniteBeacon,
+  nudgeAimAngle,
+  ringAlarmBell,
+  setAimPoint,
+  stepGame,
+  toggleBeamMode,
+  toggleWatergate,
+} from './core/engine';
+import { CAMPAIGN_STAGES, ENDLESS_STAGE, getStageById } from './core/levels';
+import { WORLD, type GamePhase, type GameState } from './core/types';
+import { InkRenderer } from './render/inkCanvas';
+import { Soundscape } from './audio/soundscape';
+
+interface DesktopBridge {
+  quit?: () => void;
+}
+
+declare global {
+  interface Window {
+    yongchangDesktop?: DesktopBridge;
+    __YONGCHANG_STATE__?: () => GameState;
+    __YONGCHANG_ART_READY__?: () => boolean;
+  }
+}
+
+const BEST_ENDLESS_KEY = 'yongchang_beacon_best_endless_v1';
+
+function mustGet<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing required DOM node #${id}`);
+  return el as T;
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function loadBestEndless(): number {
+  try {
+    const raw = window.localStorage.getItem(BEST_ENDLESS_KEY);
+    return raw ? Math.max(0, Number.parseInt(raw, 10) || 0) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestEndless(score: number): number {
+  const best = Math.max(loadBestEndless(), Math.round(score));
+  try {
+    window.localStorage.setItem(BEST_ENDLESS_KEY, String(best));
+  } catch {
+    // Storage unavailable in restricted frames
+  }
+  return best;
+}
+
+// Progressive fallback for closedby="any" on browsers without native HTMLDialogElement.closedBy
+function installDialogLightDismissFallback(): void {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  const isOutside = (e: PointerEvent, dialog: HTMLDialogElement): boolean => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  document.querySelectorAll<HTMLDialogElement>('dialog[closedby="any"]').forEach((dialog) => {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutside(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutside(e, dialog)) dialog.close();
+    });
+  });
+}
+
+function getPhase(s: GameState): GamePhase {
+  return s.phase;
+}
+
+function bootstrap(): void {
+  installDialogLightDismissFallback();
+
+  const canvas = mustGet<HTMLCanvasElement>('game-canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+  const renderer = new InkRenderer();
+  const audio = new Soundscape();
+
+  // DOM references
+  const titleOverlay = mustGet<HTMLElement>('title-overlay');
+  const chapterList = mustGet<HTMLElement>('chapter-list');
+  const hudTop = mustGet<HTMLElement>('hud-top');
+  const hudBottom = mustGet<HTMLElement>('hud-bottom');
+  const hudGuide = mustGet<HTMLElement>('hud-guide');
+  const hudGuideText = mustGet<HTMLElement>('hud-guide-text');
+  const hudStageSeal = mustGet<HTMLElement>('hud-stage-seal');
+  const hudStageTitle = mustGet<HTMLElement>('hud-stage-title');
+  const hudStageSub = mustGet<HTMLElement>('hud-stage-sub');
+  const barFortress = mustGet<HTMLElement>('bar-fortress');
+  const valFortress = mustGet<HTMLElement>('val-fortress');
+  const barOil = mustGet<HTMLElement>('bar-oil');
+  const valOil = mustGet<HTMLElement>('val-oil');
+  const valSaved = mustGet<HTMLElement>('val-saved');
+  const valDefeated = mustGet<HTMLElement>('val-defeated');
+  const valTimer = mustGet<HTMLElement>('val-timer');
+  const lblBestEndless = mustGet<HTMLElement>('lbl-best-endless');
+
+  const cmdBeam = mustGet<HTMLButtonElement>('cmd-beam');
+  const lblBeamMode = mustGet<HTMLElement>('lbl-beam-mode');
+  const lblBeamCost = mustGet<HTMLElement>('lbl-beam-cost');
+  const cmdGateNorth = mustGet<HTMLButtonElement>('cmd-gate-north');
+  const lblGateNorth = mustGet<HTMLElement>('lbl-gate-north');
+  const cmdGateSouth = mustGet<HTMLButtonElement>('cmd-gate-south');
+  const lblGateSouth = mustGet<HTMLElement>('lbl-gate-south');
+  const cmdCrossbow = mustGet<HTMLButtonElement>('cmd-crossbow');
+  const lblCrossbow = mustGet<HTMLElement>('lbl-crossbow');
+  const lblCrossbowSub = mustGet<HTMLElement>('lbl-crossbow-sub');
+  const cmdBell = mustGet<HTMLButtonElement>('cmd-bell');
+  const lblBell = mustGet<HTMLElement>('lbl-bell');
+  const cmdBeacon = mustGet<HTMLButtonElement>('cmd-beacon');
+  const lblBeacon = mustGet<HTMLElement>('lbl-beacon');
+
+  const btnMute = mustGet<HTMLButtonElement>('btn-mute');
+  const btnCodex = mustGet<HTMLButtonElement>('btn-codex');
+  const btnPause = mustGet<HTMLButtonElement>('btn-pause');
+  const btnStartPrimary = mustGet<HTMLButtonElement>('btn-start-primary');
+  const btnStartEndless = mustGet<HTMLButtonElement>('btn-start-endless');
+  const btnTitleCodex = mustGet<HTMLButtonElement>('btn-title-codex');
+  const btnTitleExit = mustGet<HTMLButtonElement>('btn-title-exit');
+
+  const stageDialog = mustGet<HTMLDialogElement>('stage-dialog');
+  const stageDialogEyebrow = mustGet<HTMLElement>('stage-dialog-eyebrow');
+  const stageDialogTitle = mustGet<HTMLElement>('stage-dialog-title');
+  const stageDialogBody = mustGet<HTMLElement>('stage-dialog-body');
+  const stageDialogStats = mustGet<HTMLElement>('stage-dialog-stats');
+  const stageDialogTip = mustGet<HTMLElement>('stage-dialog-tip');
+  const stageDialogPrimary = mustGet<HTMLButtonElement>('stage-dialog-primary');
+  const stageDialogSecondary = mustGet<HTMLButtonElement>('stage-dialog-secondary');
+
+  const pauseDialog = mustGet<HTMLDialogElement>('pause-dialog');
+  const codexDialog = mustGet<HTMLDialogElement>('codex-dialog');
+  const exitDialog = mustGet<HTMLDialogElement>('exit-dialog');
+
+  let selectedChapterId = 1;
+  let state: GameState = createGameState(CAMPAIGN_STAGES[0]);
+  state.phase = 'title';
+  let resultModalShown = false;
+  let wasPlayingBeforeCodex = false;
+  const heldKeys = new Set<string>();
+  let prevGamepadButtons: boolean[] = [];
+
+  window.__YONGCHANG_STATE__ = () => state;
+  window.__YONGCHANG_ART_READY__ = () => renderer.areAssetsReady();
+
+  function refreshBestEndlessLabel(): void {
+    const best = loadBestEndless();
+    lblBestEndless.textContent =
+      best > 0 ? `无尽守潮最高录：${best} 分` : '无尽守潮最高录：尚未登楼';
+  }
+
+  function renderChapterChips(): void {
+    chapterList.innerHTML = '';
+    for (const stage of CAMPAIGN_STAGES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chapter-chip${stage.id === selectedChapterId ? ' is-selected' : ''}`;
+      btn.dataset.stageId = String(stage.id);
+      btn.innerHTML = `
+        <span class="chapter-chip-num">第${stage.sealChar}关</span>
+        <strong class="chapter-chip-name">${stage.title}</strong>
+        <span class="chapter-chip-meta">${stage.subtitle}</span>
+      `;
+      btn.addEventListener('click', () => {
+        selectedChapterId = stage.id;
+        renderChapterChips();
+      });
+      chapterList.appendChild(btn);
+    }
+  }
+
+  function syncVisibility(): void {
+    const onTitle = state.phase === 'title';
+    titleOverlay.hidden = !onTitle;
+    hudTop.hidden = onTitle;
+    hudBottom.hidden = onTitle;
+    hudGuide.hidden = onTitle || state.phase !== 'playing';
+  }
+
+  function openStageBriefing(stageId: number): void {
+    audio.unlock();
+    state = createGameState(getStageById(stageId));
+    state.phase = 'briefing';
+    resultModalShown = false;
+    syncVisibility();
+
+    stageDialogEyebrow.textContent = `${state.stage.historicalYear} · 守夜短笺`;
+    stageDialogTitle.textContent = state.stage.endless
+      ? `${state.stage.title} · 长夜无尽`
+      : `第${state.stage.sealChar}关 · ${state.stage.title}`;
+    stageDialogBody.textContent = state.stage.briefingText;
+    stageDialogStats.hidden = true;
+    stageDialogTip.textContent = state.stage.tacticalTip;
+    stageDialogPrimary.textContent = '燃灯守夜';
+    stageDialogSecondary.hidden = true;
+
+    if (!stageDialog.open) stageDialog.showModal();
+  }
+
+  function openStageResult(): void {
+    resultModalShown = true;
+    const isVictory = state.phase === 'victory';
+    if (state.stage.endless) {
+      saveBestEndless(state.score);
+      refreshBestEndlessLabel();
+    }
+
+    stageDialogEyebrow.textContent = isVictory
+      ? `天明守安 · 永昌碑评【${state.sealRank}等】`
+      : state.stage.endless
+        ? '无尽守潮 · 刻碑结榜'
+        : '城灯暂黯 · 守夜未竟';
+    stageDialogTitle.textContent = isVictory
+      ? `${state.stage.title} · 守望功成`
+      : state.stage.endless
+        ? `无尽守潮 · 得分 ${state.score}`
+        : `${state.stage.title} · 永昌失守`;
+    stageDialogBody.textContent = isVictory
+      ? state.stage.victoryInscription
+      : state.stage.defeatInscription;
+
+    stageDialogStats.hidden = false;
+    stageDialogStats.innerHTML = `
+      <div class="stat-box"><span>归航入港</span><strong>${state.savedCount} 舟</strong></div>
+      <div class="stat-box"><span>击退倭船</span><strong>${state.defeatedCount} 艘</strong></div>
+      <div class="stat-box"><span>城防余量</span><strong>${Math.round(state.fortressHp)}</strong></div>
+      <div class="stat-box"><span>守夜功绩</span><strong>${state.score}</strong></div>
+    `;
+    stageDialogTip.textContent = isVictory
+      ? state.stage.id < CAMPAIGN_STAGES.length
+        ? '东海曙光已现，可续守下一更夜，或随时挑战无尽守潮模式。'
+        : '五夜长守圆满！现可开启无尽守潮模式，挑战更高永昌守夜碑录。'
+      : '提示：商船近礁时务必明灯护航；遇铁甲撞舟与伪灯疑兵，请善用「闭闸 + 警钟 + 罗山传烽」。';
+
+    if (isVictory && !state.stage.endless) {
+      stageDialogPrimary.textContent =
+        state.stage.id < CAMPAIGN_STAGES.length ? '续守下一关' : '挑战无尽守潮';
+      stageDialogSecondary.hidden = false;
+      stageDialogSecondary.textContent = '重守本夜';
+    } else {
+      stageDialogPrimary.textContent = '重整灯油 · 再战本关';
+      stageDialogSecondary.hidden = true;
+    }
+
+    if (!stageDialog.open) stageDialog.showModal();
+  }
+
+  function returnToTitle(): void {
+    state = createGameState(getStageById(selectedChapterId));
+    state.phase = 'title';
+    resultModalShown = false;
+    refreshBestEndlessLabel();
+    renderChapterChips();
+    syncVisibility();
+  }
+
+  function triggerGracefulExit(): void {
+    audio.suspend();
+    if (state.phase === 'playing') {
+      state.phase = 'paused';
+    }
+    if (window.yongchangDesktop && typeof window.yongchangDesktop.quit === 'function') {
+      window.yongchangDesktop.quit();
+      return;
+    }
+    if (!exitDialog.open) {
+      exitDialog.showModal();
+    }
+  }
+
+  function openPauseMenu(): void {
+    if (state.phase !== 'playing') return;
+    state.phase = 'paused';
+    if (!pauseDialog.open) pauseDialog.showModal();
+  }
+
+  function openCodex(): void {
+    wasPlayingBeforeCodex = state.phase === 'playing';
+    if (wasPlayingBeforeCodex) {
+      state.phase = 'paused';
+    }
+    if (!codexDialog.open) codexDialog.showModal();
+  }
+
+  // Native <dialog> close listeners (read and reset returnValue per modern-web-guidance)
+  stageDialog.addEventListener('close', () => {
+    const choice = stageDialog.returnValue;
+    stageDialog.returnValue = '';
+
+    if (state.phase === 'briefing') {
+      if (choice === 'menu') {
+        returnToTitle();
+      } else {
+        state.phase = 'playing';
+        syncVisibility();
+      }
+      return;
+    }
+
+    if (state.phase === 'victory') {
+      if (choice === 'primary') {
+        const nextId =
+          state.stage.id < CAMPAIGN_STAGES.length ? state.stage.id + 1 : ENDLESS_STAGE.id;
+        selectedChapterId = Math.min(nextId, CAMPAIGN_STAGES.length);
+        openStageBriefing(nextId);
+      } else if (choice === 'secondary') {
+        openStageBriefing(state.stage.id);
+      } else {
+        returnToTitle();
+      }
+      return;
+    }
+
+    if (state.phase === 'defeat') {
+      if (choice === 'primary') {
+        openStageBriefing(state.stage.id);
+      } else {
+        returnToTitle();
+      }
+    }
+  });
+
+  pauseDialog.addEventListener('close', () => {
+    const choice = pauseDialog.returnValue;
+    pauseDialog.returnValue = '';
+    if (choice === 'restart') {
+      openStageBriefing(state.stage.id);
+    } else if (choice === 'codex') {
+      wasPlayingBeforeCodex = true;
+      if (!codexDialog.open) codexDialog.showModal();
+    } else if (choice === 'menu') {
+      returnToTitle();
+    } else if (choice === 'exit') {
+      triggerGracefulExit();
+    } else if (state.phase === 'paused') {
+      state.phase = 'playing';
+    }
+  });
+
+  codexDialog.addEventListener('close', () => {
+    codexDialog.returnValue = '';
+    if (wasPlayingBeforeCodex && state.phase === 'paused') {
+      state.phase = 'playing';
+    }
+    wasPlayingBeforeCodex = false;
+  });
+
+  exitDialog.addEventListener('close', () => {
+    exitDialog.returnValue = '';
+    audio.unlock();
+    returnToTitle();
+  });
+
+  // Button wiring
+  btnStartPrimary.addEventListener('click', () => openStageBriefing(selectedChapterId));
+  btnStartEndless.addEventListener('click', () => openStageBriefing(ENDLESS_STAGE.id));
+  btnTitleCodex.addEventListener('click', () => openCodex());
+  btnTitleExit.addEventListener('click', () => triggerGracefulExit());
+
+  btnPause.addEventListener('click', () => openPauseMenu());
+  btnCodex.addEventListener('click', () => openCodex());
+  btnMute.addEventListener('click', () => {
+    audio.unlock();
+    const muted = audio.toggleMute();
+    btnMute.textContent = muted ? '已静音' : '鸣琴';
+  });
+
+  cmdBeam.addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    toggleBeamMode(state);
+  });
+  cmdGateNorth.addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    toggleWatergate(state, 'north');
+  });
+  cmdGateSouth.addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    toggleWatergate(state, 'south');
+  });
+  cmdCrossbow.addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    fireCrossbow(state);
+  });
+  cmdBell.addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    ringAlarmBell(state);
+  });
+  cmdBeacon.addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    igniteBeacon(state);
+  });
+
+  // Canvas pointer & touch aiming/firing/gate clicking
+  function clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / rect.width) * WORLD.WIDTH,
+      y: ((clientY - rect.top) / rect.height) * WORLD.HEIGHT,
+    };
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (state.phase !== 'playing') return;
+    const pt = clientToWorld(e.clientX, e.clientY);
+    setAimPoint(state, pt.x, pt.y);
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state.phase !== 'playing') return;
+    audio.unlock();
+    const pt = clientToWorld(e.clientX, e.clientY);
+    setAimPoint(state, pt.x, pt.y);
+
+    if (e.button === 2) {
+      toggleBeamMode(state);
+      return;
+    }
+
+    // Direct click/tap on North or South Watergate toggles the sluice!
+    if (pt.x <= WORLD.WALL_X + 38) {
+      if (Math.abs(pt.y - WORLD.NORTH_GATE_Y) <= 58) {
+        toggleWatergate(state, 'north');
+        return;
+      }
+      if (Math.abs(pt.y - WORLD.SOUTH_GATE_Y) <= 58) {
+        toggleWatergate(state, 'south');
+        return;
+      }
+      if (Math.hypot(pt.x - WORLD.BEACON_NORTH.x, pt.y - WORLD.BEACON_NORTH.y) <= 46) {
+        igniteBeacon(state);
+        return;
+      }
+    }
+
+    fireCrossbow(state, pt.x, pt.y);
+  });
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Keyboard controls
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat && ['KeyQ', 'Digit1', 'Digit2', 'KeyF', 'KeyR', 'KeyE', 'KeyM', 'Space', 'KeyP'].includes(e.code)) {
+      return;
+    }
+    heldKeys.add(e.code);
+
+    if (e.code === 'KeyM') {
+      audio.unlock();
+      const muted = audio.toggleMute();
+      btnMute.textContent = muted ? '已静音' : '鸣琴';
+      return;
+    }
+
+    if (e.code === 'KeyH' && !stageDialog.open && !pauseDialog.open && !exitDialog.open) {
+      if (codexDialog.open) codexDialog.close();
+      else openCodex();
+      return;
+    }
+
+    if (state.phase !== 'playing') return;
+
+    audio.unlock();
+    switch (e.code) {
+      case 'KeyQ':
+        toggleBeamMode(state);
+        break;
+      case 'Digit1':
+        toggleWatergate(state, 'north');
+        break;
+      case 'Digit2':
+        toggleWatergate(state, 'south');
+        break;
+      case 'KeyF':
+        fireCrossbow(state);
+        break;
+      case 'KeyR':
+        ringAlarmBell(state);
+        break;
+      case 'KeyE':
+        igniteBeacon(state);
+        break;
+      case 'Space':
+      case 'KeyP':
+      case 'Escape':
+        e.preventDefault();
+        openPauseMenu();
+        break;
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    heldKeys.delete(e.code);
+  });
+
+  function pollGamepad(dt: number): void {
+    if (typeof navigator.getGamepads !== 'function') return;
+    const pads = navigator.getGamepads();
+    const pad = pads.find((p): p is Gamepad => Boolean(p && p.connected));
+    if (!pad) return;
+
+    const pressed = pad.buttons.map((b) => b.pressed);
+    const justPressed = (idx: number): boolean =>
+      Boolean(pressed[idx]) && !Boolean(prevGamepadButtons[idx]);
+
+    if (state.phase === 'playing') {
+      const axisY = Math.abs(pad.axes[1] ?? 0) > 0.2 ? (pad.axes[1] ?? 0) : 0;
+      const dpadUp = pressed[12] ? -1 : 0;
+      const dpadDown = pressed[13] ? 1 : 0;
+      const aimDir = axisY !== 0 ? axisY : dpadUp + dpadDown;
+      if (aimDir !== 0) {
+        nudgeAimAngle(state, aimDir * 1.45 * dt);
+      }
+
+      if (justPressed(0)) fireCrossbow(state); // A
+      if (justPressed(2)) toggleWatergate(state, 'north'); // X
+      if (justPressed(1)) toggleWatergate(state, 'south'); // B
+      if (justPressed(3)) igniteBeacon(state); // Y
+      if (justPressed(4)) toggleBeamMode(state); // LB
+      if (justPressed(5)) ringAlarmBell(state); // RB
+      if (justPressed(9)) openPauseMenu(); // Start
+    }
+
+    prevGamepadButtons = pressed;
+  }
+
+  function syncHud(): void {
+    if (state.phase === 'title') return;
+
+    hudStageSeal.textContent = state.stage.sealChar;
+    hudStageTitle.textContent = state.stage.title;
+    hudStageSub.textContent = state.stage.subtitle;
+
+    const hpPct = Math.max(0, Math.min(100, (state.fortressHp / state.maxFortressHp) * 100));
+    barFortress.style.width = `${hpPct}%`;
+    valFortress.textContent = String(Math.round(state.fortressHp));
+
+    const oilPct = Math.max(0, Math.min(100, (state.oil / state.maxOil) * 100));
+    barOil.style.width = `${oilPct}%`;
+    valOil.textContent = String(Math.round(state.oil));
+
+    valSaved.textContent = state.stage.endless
+      ? `${state.savedCount} 舟`
+      : `${state.savedCount} / ${state.stage.minSaved}`;
+    valDefeated.textContent = String(state.defeatedCount);
+    valTimer.textContent = formatClock(state.remainingSec);
+    hudGuideText.textContent = state.guideMessage;
+
+    // Order cards state
+    lblBeamMode.textContent = state.beamMode === 'wide' ? '广照全湾' : '聚光远望';
+    lblBeamCost.textContent = state.beamMode === 'wide' ? '高耗油 · 宽扇照护' : '低耗油 · 远距穿透';
+
+    lblGateNorth.textContent = state.gates.north ? '开闸' : '闭闸';
+    cmdGateNorth.classList.toggle('order-open', state.gates.north);
+    cmdGateNorth.classList.toggle('order-closed', !state.gates.north);
+
+    lblGateSouth.textContent = state.gates.south ? '开闸' : '闭闸';
+    cmdGateSouth.classList.toggle('order-open', state.gates.south);
+    cmdGateSouth.classList.toggle('order-closed', !state.gates.south);
+
+    lblCrossbow.textContent =
+      state.crossbowCooldown > 0
+        ? `${state.crossbowCooldown.toFixed(1)}s`
+        : `${state.arrows}/${state.maxArrows} 箭`;
+    lblCrossbowSub.textContent =
+      state.arrows > 0 ? '仅射明灯所照敌船' : '弩匣自动补箭中…';
+    cmdCrossbow.classList.toggle('is-cooling', state.crossbowCooldown > 0 || state.arrows <= 0);
+
+    lblBell.textContent =
+      state.bellCooldownSec > 0 ? `${Math.ceil(state.bellCooldownSec)}s` : '可鸣';
+    cmdBell.classList.toggle('is-cooling', state.bellCooldownSec > 0);
+
+    lblBeacon.textContent =
+      state.beaconActiveSec > 0
+        ? `燃烽 ${Math.ceil(state.beaconActiveSec)}s`
+        : state.beaconCooldownSec > 0
+          ? `蓄火 ${Math.ceil(state.beaconCooldownSec)}s`
+          : '耗22油';
+    cmdBeacon.classList.toggle(
+      'is-cooling',
+      state.beaconCooldownSec > 0 || state.oil < 22
+    );
+  }
+
+  let lastTs = performance.now();
+  let clockSec = 0;
+
+  function frame(now: number): void {
+    const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+    lastTs = now;
+    clockSec += dt;
+
+    if (state.phase === 'title') {
+      // Gently sweep copper mirror across live nocturnal harbor behind title overlay
+      state.beamAngle = Math.sin(clockSec * 0.48) * 0.52;
+      state.targetBeamAngle = state.beamAngle;
+      state.beaconActiveSec = 1.5;
+    } else if (state.phase === 'playing') {
+      if (heldKeys.has('ArrowUp') || heldKeys.has('KeyW')) {
+        nudgeAimAngle(state, -1.35 * dt);
+      }
+      if (heldKeys.has('ArrowDown') || heldKeys.has('KeyS')) {
+        nudgeAimAngle(state, 1.35 * dt);
+      }
+      pollGamepad(dt);
+      stepGame(state, dt);
+
+      const events = drainAudioEvents(state);
+      for (const ev of events) {
+        audio.handleEvent(ev);
+      }
+      const hostileRatio = Math.min(1, state.vessels.length / 4);
+      audio.tickMusic(dt, hostileRatio, state.stage.hasStorm);
+
+      const nextPhase = getPhase(state);
+      if ((nextPhase === 'victory' || nextPhase === 'defeat') && !resultModalShown) {
+        syncVisibility();
+        syncHud();
+        openStageResult();
+      }
+    }
+
+    syncHud();
+    renderer.render(ctx!, state, clockSec);
+    requestAnimationFrame(frame);
+  }
+
+  refreshBestEndlessLabel();
+  renderChapterChips();
+  syncVisibility();
+  requestAnimationFrame(frame);
+}
+
+bootstrap();

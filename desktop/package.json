@@ -1,0 +1,44 @@
+{
+  "name": "yongchang-beacon-desktop",
+  "version": "1.0.0",
+  "description": "《永昌烽灯 · Beacon of Yongchang》Windows 10/11 桌面客户端封装（Electron）",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:web": "npm --prefix ../web run build",
+    "dist:win": "npm run build:web && electron-builder --win nsis portable --x64",
+    "dist:win-dir": "npm run build:web && electron-builder --win dir --x64"
+  },
+  "build": {
+    "appId": "com.elidot.yongchang-beacon",
+    "productName": "永昌烽灯 Beacon of Yongchang",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      {
+        "from": "../web/dist",
+        "to": "web-dist",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "artifactName": "YongchangBeacon_${version}_Win10_11_${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  }
+}

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>永昌烽灯 · Beacon of Yongchang — 2026 OSGJ「守 · 望」</title>
+  </head>
+  <body>
+    <div id="app" class="scroll-shell">
+      <!-- 主画布舞台 -->
+      <main class="stage-frame" aria-label="永昌堡海防观澜画卷">
+        <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+        <!-- 顶部卷首状态栏（游戏中显示） -->
+        <header id="hud-top" class="hud-top" hidden>
+          <div class="hud-chapter">
+            <span id="hud-stage-seal" class="seal-tag">壹</span>
+            <div class="hud-chapter-text">
+              <strong id="hud-stage-title">初夜点烽</strong>
+              <span id="hud-stage-sub">嘉靖三十七年 · 环海门谯楼</span>
+            </div>
+          </div>
+
+          <div class="hud-metrics" role="status" aria-live="polite">
+            <div class="metric-pill" title="城防稳固值：归零则永昌堡失守">
+              <span class="metric-label">城防</span>
+              <div class="meter-track"><div id="bar-fortress" class="meter-fill meter-vermilion"></div></div>
+              <strong id="val-fortress">100</strong>
+            </div>
+            <div class="metric-pill" title="灯油储量：广照与传烽耗油，商船平安入港可补油">
+              <span class="metric-label">灯油</span>
+              <div class="meter-track"><div id="bar-oil" class="meter-fill meter-gilt"></div></div>
+              <strong id="val-oil">100</strong>
+            </div>
+            <div class="metric-pill" title="已引渡入港商渔船 / 本关目标">
+              <span class="metric-label">归航</span>
+              <strong id="val-saved" class="metric-num pine">0 / 4</strong>
+            </div>
+            <div class="metric-pill" title="已击退倭寇快船">
+              <span class="metric-label">拒敌</span>
+              <strong id="val-defeated" class="metric-num vermilion">0</strong>
+            </div>
+            <div class="metric-pill" title="距破晓剩余更漏时长">
+              <span class="metric-label">更漏</span>
+              <strong id="val-timer" class="metric-num gilt">01:30</strong>
+            </div>
+          </div>
+
+          <div class="hud-system">
+            <button id="btn-mute" type="button" class="seal-btn seal-subtle" title="静音切换 (M)">
+              鸣琴
+            </button>
+            <button id="btn-codex" type="button" class="seal-btn seal-subtle" title="海防图志与键位 (H)">
+              图志
+            </button>
+            <button id="btn-pause" type="button" class="seal-btn seal-vermilion" title="暂停 / 菜单 (Esc / Space)">
+              暂歇
+            </button>
+          </div>
+        </header>
+
+        <!-- 实时引导提示笺 -->
+        <div id="hud-guide" class="guide-ribbon" hidden role="status" aria-live="polite">
+          <span class="guide-dot"></span>
+          <span id="hud-guide-text">移动光标或方向键转动铜镜灯台，照亮迷雾中来船。</span>
+        </div>
+
+        <!-- 底部四项城防令签栏（触屏 / 鼠标 / 键盘 / 手柄四端联动） -->
+        <footer id="hud-bottom" class="hud-bottom" hidden>
+          <button id="cmd-beam" type="button" class="order-card" data-key="Q">
+            <span class="order-key">Q / 右键</span>
+            <strong class="order-name">灯束：<span id="lbl-beam-mode">聚光远望</span></strong>
+            <span class="order-sub" id="lbl-beam-cost">低耗油 · 远距穿透</span>
+          </button>
+
+          <button id="cmd-gate-north" type="button" class="order-card order-open" data-key="1">
+            <span class="order-key">1 键 / X</span>
+            <strong class="order-name">上河水门：<span id="lbl-gate-north">开闸</span></strong>
+            <span class="order-sub">通航迎归船 · 慎防倭入</span>
+          </button>
+
+          <button id="cmd-gate-south" type="button" class="order-card order-open" data-key="2">
+            <span class="order-key">2 键 / B</span>
+            <strong class="order-name">下河水门：<span id="lbl-gate-south">开闸</span></strong>
+            <span class="order-sub">通航迎归船 · 慎防倭入</span>
+          </button>
+
+          <button id="cmd-crossbow" type="button" class="order-card order-vermilion" data-key="F">
+            <span class="order-key">F / 左键 / A</span>
+            <strong class="order-name">城垛弩阵 <span id="lbl-crossbow">齐发就绪</span></strong>
+            <span class="order-sub" id="lbl-crossbow-sub">仅射明灯所照敌船</span>
+          </button>
+
+          <button id="cmd-bell" type="button" class="order-card" data-key="R">
+            <span class="order-key">R / RB</span>
+            <strong class="order-name">警钟传令 <span id="lbl-bell">可鸣</span></strong>
+            <span class="order-sub">商船暂泊 · 震破疑兵</span>
+          </button>
+
+          <button id="cmd-beacon" type="button" class="order-card order-gilt" data-key="E">
+            <span class="order-key">E / Y</span>
+            <strong class="order-name">罗山传烽 <span id="lbl-beacon">耗22油</span></strong>
+            <span class="order-sub">焚雾破夜 · 全海尽显</span>
+          </button>
+        </footer>
+
+        <!-- 标题明代黑大漆电影封面覆盖层（全屏 4K 原画呼吸背景 + 极简朱漆篆印） -->
+        <section id="title-overlay" class="title-overlay" aria-label="永昌烽灯主界面">
+          <img
+            id="title-bg-art"
+            class="title-bg-art"
+            src="./art/cover_16x9.png"
+            alt=""
+            aria-hidden="true"
+          />
+          <div class="title-scrim" aria-hidden="true"></div>
+          <div class="title-cinema">
+            <div class="title-badge-row">
+              <span class="lacquer-tag">2026 OSGJ · 官方主题「守 · 望」</span>
+              <span class="lacquer-tag lacquer-tag-gilt">温州龙湾 · 明永昌堡 × 国家级非遗汤和信俗</span>
+            </div>
+
+            <div class="title-heading-group">
+              <div class="vermilion-chop" aria-hidden="true">守望</div>
+              <div>
+                <h1 class="game-title">永昌烽灯</h1>
+                <p class="game-subtitle">BEACON OF YONGCHANG · 嘉靖海防观澜与双闸守夜志</p>
+              </div>
+            </div>
+
+            <p class="title-lead">
+              洪武二十年汤和筑宁村所城、置沿海烟墩；嘉靖三十七年永嘉场王氏筑永昌堡，辟环海门瓮城、开南北水门石闸。
+              今夜暴雨浓雾锁温州湾——立于谯楼掌铜镜灯台、双闸水门、警钟与城垛连弩：<strong>点烽以望归舟，闭闸以守乡土</strong>。
+            </p>
+
+            <div class="chapter-grid" id="chapter-list" role="list" aria-label="章节选择"></div>
+
+            <div class="title-actions">
+              <button id="btn-start-primary" type="button" class="btn-primary">
+                登楼启灯 · 开始守夜
+              </button>
+              <button id="btn-start-endless" type="button" class="btn-secondary">
+                无尽守潮模式
+              </button>
+              <button id="btn-title-codex" type="button" class="btn-ghost">
+                海防图志与操作
+              </button>
+              <button id="btn-title-exit" type="button" class="btn-ghost btn-exit">
+                熄灯归隐（退出）
+              </button>
+            </div>
+
+            <div class="title-foot">
+              <span>支持 键盘 · 鼠标 · 触屏 · 手柄（KTR掌机适配）</span>
+              <span id="lbl-best-endless">无尽守潮最高录：尚未登楼</span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- 章节开场短笺 / 胜负碑文模态框（遵循原生 <dialog> 规范） -->
+    <dialog id="stage-dialog" class="ink-dialog" aria-labelledby="stage-dialog-title">
+      <article class="dialog-sheet">
+        <div class="dialog-eyebrow" id="stage-dialog-eyebrow">明史守夜短笺</div>
+        <h1 id="stage-dialog-title" class="dialog-title">第一关 · 初夜点烽</h1>
+        <p id="stage-dialog-body" class="dialog-body"></p>
+        <div id="stage-dialog-stats" class="dialog-stats" hidden></div>
+        <div id="stage-dialog-tip" class="dialog-tip"></div>
+        <form method="dialog" class="dialog-actions" id="stage-dialog-actions">
+          <button type="submit" value="primary" id="stage-dialog-primary" class="btn-primary" autofocus>
+            燃灯守夜
+          </button>
+          <button type="submit" value="secondary" id="stage-dialog-secondary" class="btn-secondary" hidden>
+            重守本夜
+          </button>
+          <button type="submit" value="menu" id="stage-dialog-menu" class="btn-ghost">
+            返回卷首
+          </button>
+        </form>
+      </article>
+    </dialog>
+
+    <!-- 暂停菜单模态框 -->
+    <dialog id="pause-dialog" class="ink-dialog" aria-labelledby="pause-dialog-title">
+      <article class="dialog-sheet dialog-compact">
+        <div class="dialog-eyebrow">谯楼暂歇 · 更漏止息</div>
+        <h1 id="pause-dialog-title" class="dialog-title">守夜暂停</h1>
+        <p class="dialog-body">
+          海雾暂定，可从容审视水门闸况与灯油余量，或切换音量与操作图志。
+        </p>
+        <form method="dialog" class="dialog-actions dialog-stack">
+          <button type="submit" value="resume" class="btn-primary" autofocus>继续守夜</button>
+          <button type="submit" value="restart" class="btn-secondary">重开本关</button>
+          <button type="submit" value="codex" class="btn-ghost">海防图志与操作</button>
+          <button type="submit" value="menu" class="btn-ghost">返回标题卷首</button>
+          <button type="submit" value="exit" class="btn-ghost btn-exit">熄灯归隐（退出游戏）</button>
+        </form>
+      </article>
+    </dialog>
+
+    <!-- 海防图志与操作说明模态框 -->
+    <dialog id="codex-dialog" class="ink-dialog" closedby="any" aria-labelledby="codex-dialog-title">
+      <article class="dialog-sheet dialog-wide">
+        <div class="dialog-eyebrow">永昌堡海防图志 · 守望操作要诀</div>
+        <h1 id="codex-dialog-title" class="dialog-title">观澜守城全法</h1>
+        <div class="codex-grid">
+          <section class="codex-card">
+            <h2>一、望 · 观澜辨舟</h2>
+            <p>
+              <strong>移动鼠标 / 方向键 / W·S / 触屏拖拽 / 手柄左摇杆</strong> 旋转环海门铜镜灯台，撕开海雾辨明来船。
+              <strong>Q / 右键 / LB</strong> 在「聚光远望」（省油远探）与「广照全湾」（宽角照明）间切换。
+              按 <strong>E / Y</strong> 点燃罗山烽火台，瞬间照亮全湾并识破伪装疑兵。
+            </p>
+          </section>
+          <section class="codex-card">
+            <h2>二、守 · 水门与连弩</h2>
+            <p>
+              <strong>1 / 2 键（或点击水门 / X·B）</strong> 独立启闭<strong>上河、下河双水门石闸</strong>。
+              归航商渔船须入<strong>开闸</strong>水门方可补给灯油；来犯倭船遇<strong>闭闸</strong>受阻，可从容调弩击破。
+              <strong>F / 左键 / A</strong> 齐射城垛连弩，仅可精准打击灯光照亮的来船，切忌误伤民船！
+            </p>
+          </section>
+          <section class="codex-card">
+            <h2>三、鸣钟 · 兵民相守</h2>
+            <p>
+              按 <strong>R / RB</strong> 撞响环海门警钟：传令城外归船暂泊避闸（避免撞上关闭的水闸或暗礁），同时震散倭寇伪装疑兵的假民灯。
+              随时可按 <strong>Space / Esc</strong> 暂歇，按 <strong>M</strong> 静音。
+            </p>
+          </section>
+          <section class="codex-card">
+            <h2>四、史话 · 永昌堡与汤和</h2>
+            <p>
+              洪武二十年（1387），汤和经略浙东、筑宁村所城与沿海烟墩；嘉靖三十七年（1558），王沛、王德叔侄抗倭殉国后，王叔果、王叔杲历时十一月筑成永昌堡，凿双河、建四水门石闸，御倭从未失守。龙湾「汤和信俗」今列国家级非遗，核心正是兵民一体、灯火守望。
+            </p>
+          </section>
+        </div>
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="close" class="btn-primary" autofocus>明了，返楼守望</button>
+        </form>
+      </article>
+    </dialog>
+
+    <!-- 正常退出归隐模态框 -->
+    <dialog id="exit-dialog" class="ink-dialog" aria-labelledby="exit-dialog-title">
+      <article class="dialog-sheet dialog-compact">
+        <div class="dialog-eyebrow">更尽灯熄 · 山海平安</div>
+        <h1 id="exit-dialog-title" class="dialog-title">已熄灯归隐</h1>
+        <p id="exit-dialog-body" class="dialog-body">
+          永昌堡更鼓已息，所有音频与计时均已安全停止。在桌面客户端中窗口将自动关闭；浏览器内可直接关闭本标签页，或点击下方随时重返城楼。
+        </p>
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="return" class="btn-primary" autofocus>重返永昌堡</button>
+        </form>
+      </article>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "yongchang-beacon-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《永昌烽灯 · Beacon of Yongchang》— 2026 OSGJ 开源策略游戏 Web 主力发行版",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "luaparse": "^0.3.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
+  }
+}

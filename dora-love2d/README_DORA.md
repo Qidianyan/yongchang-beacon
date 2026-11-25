@@ -1,0 +1,31 @@
+# 《永昌烽灯 · Beacon of Yongchang》Dora 平台原生兼容版（LÖVE2D v11.5）
+
+本目录是专为 **2026 OSGJ · Dora 开源社区奖** 与 **KTR 掌机赛道** 打造的原生 **LÖVE2D v11.5** 实现版本。
+
+## 兼容清单与授权说明
+- **引擎版本**：严格锁定官方白名单 `LÖVE2D v11.5`（`conf.lua` 中 `t.version = "11.5"`，纯 LuaJIT 2.1 / Lua 5.1 语法，使用 `0..1` 浮点色值规范）。
+- **明代黑大漆画质与容错架构**：内置 V2/V3 同步打包的 `art/` 精灵与手绘底图资源（`cover_16x9.png`、`fortress_map_bg.png`、`merchant_junk.png`、`raider_skiff.png`、`beacon_tower.png`，经 `love.graphics.newImage` 加载并含低配置自动矢量降级兜底），局内音效通过 `love.sound.newSoundData` 程序化合成，无需额外字体即可在 Linux / Windows / macOS / Dora / KTR 掌机稳定运行。
+- **许可证（符合 Dora 开源社区奖要求）**：
+  - 本目录全部代码按 **AGPL-3.0-or-later** 授权（见同级 `LICENSE`）；
+  - 团队原创非代码文本与宣发媒体按 **CC BY 4.0**（`https://creativecommons.org/licenses/by/4.0/`）授权。
+
+## 运行与打包方式
+1. 安装 LÖVE2D 11.5 后直接运行目录：
+   ```bash
+   love code/yongchang-beacon/dora-love2d
+   ```
+2. 打包为标准 `.love` 分发包导入 Dora / 掌机运行器：
+   ```bash
+   cd code/yongchang-beacon/dora-love2d
+   zip -9 -r ../yongchang-beacon-dora-love11.5.love conf.lua main.lua LICENSE art
+   ```
+
+## 四端操控映射（含 KTR 掌机）
+- **摇杆 / 方向键 / 鼠标 / 触屏**：旋转铜镜灯台
+- **`A` / `F` / 点击海面**：城垛连弩齐发（仅射明灯照定敌船）
+- **`X` / `1` / 点击上河闸**：启闭上河水门
+- **`B` / `2` / 点击下河闸**：启闭下河水门
+- **`Y` / `E` / 点击罗山烽墩**：点燃罗山烽火台
+- **`LB` / `Q` / 右键**：切换聚光/广照
+- **`RB` / `R`**：鸣响环海警钟
+- **`Start` / `Space`**：暂停；**`Back` / `Esc`**：调用 `love.event.quit()` 正常退出

@@ -1,0 +1,19 @@
+{
+  "name": "yongchang-beacon",
+  "version": "3.0.0",
+  "private": true,
+  "description": "《永昌烽灯 · Beacon of Yongchang》— 2026 OSGJ「守 · 望」双端开源海防策略游戏",
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm --prefix web run dev",
+    "typecheck": "npm --prefix web run typecheck",
+    "test": "npm --prefix web test",
+    "build": "npm --prefix web run build",
+    "preview": "npm --prefix web run preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
