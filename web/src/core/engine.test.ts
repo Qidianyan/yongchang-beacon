@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   ARMOR_BREAK_DMG_MULT,
   ARMOR_BREAK_SLOW_MULT,
+  CALLOUT_TTL_SEC,
+  MAX_ACTIVE_CALLOUTS,
   createGameState,
   drainAudioEvents,
   fireCrossbow,
   igniteBeacon,
+  isFriendlyKind,
+  isHostileKind,
   ringAlarmBell,
   setAimPoint,
   spawnVessel,
@@ -406,5 +410,225 @@ describe('《永昌烽灯》核心守望引擎', () => {
     stepSeconds(s1, 0.15);
     expect(s1.phase).toBe('defeat');
     expect(s1.stars).toBe(0);
+  });
+
+  // =========================================================================
+  // V5-iter2 冠军迭代回归与全自动 5 关机器人通关验证
+  // =========================================================================
+  it('V5 击沉计数严格一致性（含 Boss/火船断闸/各类倭舰）+ 2 槽无叠压飘字队列 + Boss 破甲碎裂演出', () => {
+    const state = createGameState(CAMPAIGN_STAGES[4]);
+    state.phase = 'playing';
+    state.oil = 100;
+
+    // Rapid-fire multiple announcements -> queue must NEVER exceed MAX_ACTIVE_CALLOUTS (2) and slots must be distinct
+    toggleWatergate(state, 'south');
+    igniteBeacon(state, 'north');
+    igniteBeacon(state, 'south');
+    ringAlarmBell(state);
+    expect(state.callouts.length).toBeLessThanOrEqual(MAX_ACTIVE_CALLOUTS);
+    if (state.callouts.length === 2) {
+      expect(state.callouts[0].slot).not.toBe(state.callouts[1].slot);
+      expect(state.callouts[0].y).not.toBe(state.callouts[1].y);
+    }
+    for (const c of state.callouts) {
+      expect(c.maxTtl).toBeLessThanOrEqual(CALLOUT_TTL_SEC);
+    }
+
+    // 1) Fireship intercepted by Iron-Chain Lock counts cleanly (+1)
+    const f1 = spawnVessel(state, 'fireship', 'south');
+    f1.x = WORLD.WALL_X + 30;
+    f1.y = WORLD.SOUTH_GATE_Y;
+    stepSeconds(state, 0.4);
+    expect(state.defeatedCount).toBe(1);
+    expect(state.sunkCount).toBe(1);
+
+    // 2) Raider & Stealth killed by bolts count cleanly (+2 -> total 3)
+    const r1 = spawnVessel(state, 'raider', 'north');
+    r1.x = 680;
+    r1.y = WORLD.NORTH_GATE_Y;
+    setAimPoint(state, r1.x, r1.y);
+    stepSeconds(state, 0.2);
+    expect(fireCrossbow(state)).toBe(true);
+    stepSeconds(state, 0.65);
+
+    const st1 = spawnVessel(state, 'stealth', 'north');
+    st1.x = 700;
+    st1.y = WORLD.NORTH_GATE_Y;
+    setAimPoint(state, st1.x, st1.y);
+    stepSeconds(state, 0.25);
+    state.crossbowCooldown = 0;
+    expect(fireCrossbow(state)).toBe(true);
+    stepSeconds(state, 0.65);
+    expect(state.defeatedCount).toBe(3);
+    expect(state.sunkCount).toBe(3);
+
+    // 3) Boss Phase 1 -> Phase 2 triggers armorShards & phaseShockwaves, then Boss kill counts cleanly (+1 -> total 4)
+    const boss = spawnVessel(state, 'boss', 'north');
+    boss.x = 820;
+    boss.y = WORLD.TOWER_Y;
+    let sawShards = false;
+    let shots = 0;
+    while (boss.alive && shots < 14) {
+      state.arrows = state.maxArrows;
+      state.crossbowCooldown = 0;
+      setAimPoint(state, boss.x, boss.y);
+      stepSeconds(state, 0.15);
+      fireCrossbow(state);
+      stepSeconds(state, 0.45);
+      if (state.armorShards.length > 0 && state.phaseShockwaves.length > 0) {
+        sawShards = true;
+      }
+      shots += 1;
+    }
+    expect(sawShards).toBe(true);
+    expect(boss.alive).toBe(false);
+    expect(state.bossDefeated).toBe(true);
+    expect(state.defeatedCount).toBe(4);
+    expect(state.sunkCount).toBe(4);
+  });
+
+  it('V5 全自动确定性机器人真实通关全部 5 个关卡（含亲手击沉第 5 关 Boss）与无尽模式稳定性', () => {
+    const assertNoNaN = (st: ReturnType<typeof createGameState>): void => {
+      expect(Number.isFinite(st.fortressHp)).toBe(true);
+      expect(Number.isFinite(st.oil)).toBe(true);
+      expect(Number.isFinite(st.score)).toBe(true);
+      expect(Number.isFinite(st.beamAngle)).toBe(true);
+      for (const v of st.vessels) {
+        expect(Number.isFinite(v.x)).toBe(true);
+        expect(Number.isFinite(v.y)).toBe(true);
+        expect(Number.isFinite(v.hp)).toBe(true);
+      }
+    };
+
+    // Real zero-cheat AI Player Bot using ONLY public player control functions
+    const runBotTick = (st: ReturnType<typeof createGameState>): void => {
+      // 1) Watergate control: open for approaching friendlies, close for close hostiles
+      for (const lane of ['north', 'south'] as const) {
+        const laneHostileNear = st.vessels.some(
+          (v) => v.alive && isHostileKind(v.kind) && v.kind !== 'boss' && v.lane === lane && v.x < 430
+        );
+        const laneFriendlyNear = st.vessels.some(
+          (v) => v.alive && isFriendlyKind(v.kind) && v.lane === lane && v.x < 460
+        );
+        const wantOpen = !laneHostileNear && (laneFriendlyNear || true);
+        if (st.gates[lane] !== wantOpen) {
+          toggleWatergate(st, lane);
+        }
+        // If both hostile and friendly are close on same lane, ring bell to pause friendly safely!
+        if (laneHostileNear && laneFriendlyNear && st.bellCooldownSec <= 0) {
+          ringAlarmBell(st);
+        }
+      }
+
+      // 2) Target prioritization for copper-mirror aiming:
+      //    a) Charging Boss -> b) Friendly near reef -> c) Unmasked/cloaked closest hostile -> d) Decoy -> e) Boss
+      const chargingBoss = st.vessels.find(
+        (v) => v.alive && v.kind === 'boss' && (v.bossChargeSec ?? 0) > 0
+      );
+      const reefEndangeredFriendlies = st.vessels
+        .filter(
+          (v) =>
+            v.alive &&
+            isFriendlyKind(v.kind) &&
+            st.stage.reefs.some(
+              (r) => Math.hypot(v.x - r.x, v.y - r.y) < r.radius + 115 && v.x > r.x - 10
+            )
+        )
+        .sort((a, b) => {
+          const da = Math.min(...st.stage.reefs.map((r) => Math.hypot(a.x - r.x, a.y - r.y) - r.radius));
+          const db = Math.min(...st.stage.reefs.map((r) => Math.hypot(b.x - r.x, b.y - r.y) - r.radius));
+          return da - db;
+        });
+      const reefEndangeredFriendly = reefEndangeredFriendlies[0];
+      // When two friendlies approach opposite-lane reefs simultaneously, ignite beacon or widen beam!
+      if (reefEndangeredFriendlies.length >= 2 && st.beaconActiveSec <= 0) {
+        if (st.oil >= 22 && st.beaconCooldownSec <= 0) {
+          igniteBeacon(st, 'north');
+        } else if (st.beamMode !== 'wide' && st.oil > 25) {
+          toggleBeamMode(st, 'wide');
+        }
+      }
+      const urgentHostiles = st.vessels
+        .filter((v) => v.alive && isHostileKind(v.kind) && v.kind !== 'boss' && !v.disguised)
+        .sort((a, b) => {
+          const aScore = a.x - (a.kind === 'fireship' ? 280 : a.kind === 'stealth' ? 120 : 0);
+          const bScore = b.x - (b.kind === 'fireship' ? 280 : b.kind === 'stealth' ? 120 : 0);
+          return aScore - bScore;
+        });
+      const decoys = st.vessels
+        .filter((v) => v.alive && v.disguised)
+        .sort((a, b) => a.x - b.x);
+      const anyBoss = st.vessels.find((v) => v.alive && v.kind === 'boss');
+
+      const focus =
+        chargingBoss ?? reefEndangeredFriendly ?? urgentHostiles[0] ?? decoys[0] ?? anyBoss;
+      if (focus) {
+        setAimPoint(st, focus.x, focus.y);
+      }
+
+      // 3) Smart oil & beam-mode discipline: narrow saves oil, wide briefly only if oil abundant & crowded
+      const wantWide = st.oil > 72 && st.vessels.length >= 4 && !anyBoss;
+      if (wantWide && st.beamMode !== 'wide') toggleBeamMode(st, 'wide');
+      if (!wantWide && st.beamMode !== 'narrow') toggleBeamMode(st, 'narrow');
+
+      // 4) Ring bell when decoys are within 780px
+      if (decoys.length > 0 && decoys[0].x < 880 && st.bellCooldownSec <= 0) {
+        ringAlarmBell(st);
+      }
+
+      // 5) Linked Beacons synergy when Boss is active or multiple hostiles threaten & oil is healthy
+      if (anyBoss && st.oil >= 40 && st.beaconLinkSec <= 0) {
+        if (st.northBeaconSec <= 0 && st.beaconCooldownSec <= 0) {
+          igniteBeacon(st, 'north');
+        } else if (st.northBeaconSec > 0 && st.southBeaconSec <= 0 && st.oil >= 24) {
+          igniteBeacon(st, 'south');
+        }
+      }
+
+      // 6) Fire crossbow whenever an exposed hostile (or Boss) is illuminated and armor-broken!
+      const shootable = st.vessels.some(
+        (v) => v.alive && isHostileKind(v.kind) && !v.disguised && !v.stealthed && v.litNow && v.revealed
+      );
+      if (shootable && st.crossbowCooldown <= 0 && st.arrows > 0) {
+        fireCrossbow(st);
+      }
+    };
+
+    for (const stage of CAMPAIGN_STAGES) {
+      const st = createGameState(stage);
+      st.phase = 'playing';
+      const maxSteps = Math.ceil((stage.durationSec + 60) / 0.05);
+      for (let i = 0; i < maxSteps && st.phase === 'playing'; i++) {
+        runBotTick(st);
+        stepGame(st, 0.05);
+        expect(st.callouts.length).toBeLessThanOrEqual(MAX_ACTIVE_CALLOUTS);
+        if (i % 40 === 0) assertNoNaN(st);
+      }
+
+      assertNoNaN(st);
+      expect(st.phase).toBe('victory');
+      expect(st.savedCount).toBeGreaterThanOrEqual(stage.minSaved);
+      expect(st.sunkCount).toBeGreaterThan(0);
+      expect(st.sunkCount).toBe(st.defeatedCount);
+      expect(st.stars).toBe(3);
+
+      if (stage.id === 5) {
+        expect(st.bossSpawned).toBe(true);
+        expect(st.bossDefeated).toBe(true);
+        expect(st.sunkCount).toBeGreaterThanOrEqual(4);
+      }
+    }
+
+    // Also verify Endless Mode runs stably through waves 1-6+ with zero crashes / NaN
+    const endless = createGameState(ENDLESS_STAGE);
+    endless.phase = 'playing';
+    for (let i = 0; i < 900 && endless.phase === 'playing'; i++) {
+      runBotTick(endless);
+      stepGame(endless, 0.05);
+      expect(endless.callouts.length).toBeLessThanOrEqual(MAX_ACTIVE_CALLOUTS);
+    }
+    assertNoNaN(endless);
+    expect(endless.endlessWaveIndex).toBeGreaterThanOrEqual(6);
+    expect(endless.sunkCount).toBe(endless.defeatedCount);
   });
 });

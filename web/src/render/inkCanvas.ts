@@ -174,9 +174,10 @@ export class InkRenderer {
     // Layer 7: Interactive Fortress Watergate Sluices, Iron Chains, Beacons & Linked Beacon Arc
     this.drawFortressInteractiveStructures(ctx, state, clockSec);
 
-    // Layer 8: Shockwaves, Flaming 3-Bolt Salvos, Particles & Storm Rain
+    // Layer 8: Shockwaves, Boss Armor Shards, Flaming 3-Bolt Salvos, Particles & Storm Rain
     this.drawShockwaves(ctx, state);
     this.drawCrossbowBolts(ctx, state);
+    this.drawArmorShards(ctx, state);
     this.drawParticles(ctx, state);
     if (state.stage.hasStorm) {
       this.drawStormRain(ctx, clockSec);
@@ -347,28 +348,51 @@ export class InkRenderer {
     const isApparentFriendly = isFriendlyKind(v.kind) || v.disguised;
     const clearlyVisible = v.litNow || state.beaconActiveSec > 0 || v.kind === 'boss';
 
-    // Dual-ribbon stern water wake (fireship trails scorching crimson-gold embers)
+    // Curled Ming woodblock wave wakes (stylized curling foam crests & trailing droplets)
     if (v.wake.length >= 2 && (!v.stealthed || clearlyVisible)) {
       ctx.save();
-      const spread = v.kind === 'boss' ? 16 : 6;
+      const spread = v.kind === 'boss' ? 18 : 7;
       for (let i = 1; i < v.wake.length; i++) {
         const p0 = v.wake[i - 1];
         const p1 = v.wake[i];
         const ratio = i / v.wake.length;
-        const alpha = (clearlyVisible ? 0.42 : 0.14) * ratio;
+        const alpha = (clearlyVisible ? 0.48 : 0.16) * ratio;
+        const curl = Math.sin(clockSec * 7 + i * 1.15 + v.id) * (3.2 * ratio);
         ctx.strokeStyle =
           v.kind === 'fireship'
-            ? `rgba(242, 100, 58, ${alpha * 1.4})`
+            ? `rgba(242, 100, 58, ${alpha * 1.45})`
             : isApparentFriendly
               ? `rgba(242, 234, 217, ${alpha})`
-              : `rgba(229, 184, 91, ${alpha * 0.92})`;
-        ctx.lineWidth = (v.kind === 'boss' ? 2.8 : 1.5) + ratio * 2.6;
+              : `rgba(229, 184, 91, ${alpha * 0.94})`;
+        ctx.lineWidth = (v.kind === 'boss' ? 2.8 : 1.5) + ratio * 2.5;
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y - spread * ratio);
-        ctx.lineTo(p1.x, p1.y - (spread + 3) * ratio);
+        ctx.quadraticCurveTo(
+          (p0.x + p1.x) * 0.5,
+          (p0.y + p1.y) * 0.5 - (spread + 6) * ratio + curl,
+          p1.x,
+          p1.y - (spread + 3.5) * ratio
+        );
         ctx.moveTo(p0.x, p0.y + spread * ratio);
-        ctx.lineTo(p1.x, p1.y + (spread + 3) * ratio);
+        ctx.quadraticCurveTo(
+          (p0.x + p1.x) * 0.5,
+          (p0.y + p1.y) * 0.5 + (spread + 6) * ratio - curl,
+          p1.x,
+          p1.y + (spread + 3.5) * ratio
+        );
         ctx.stroke();
+
+        // Curled foam crest bead on alternating wake joints
+        if (i % 2 === 0) {
+          ctx.fillStyle =
+            v.kind === 'fireship'
+              ? `rgba(246, 220, 147, ${alpha * 1.1})`
+              : `rgba(242, 234, 217, ${alpha * 0.85})`;
+          ctx.beginPath();
+          ctx.arc(p1.x + 2, p1.y - (spread + 4) * ratio, 1.7 + ratio * 1.3, 0, Math.PI * 2);
+          ctx.arc(p1.x + 2, p1.y + (spread + 4) * ratio, 1.7 + ratio * 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -430,6 +454,44 @@ export class InkRenderer {
     ctx.ellipse(3, 5, size * 0.44, size * 0.21, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Dynamic sweeping Ming oars + water splash ripples along hull flanks
+    const oarPairs =
+      v.kind === 'boss' ? 7 : v.kind === 'barge' ? 5 : v.kind === 'merchant' ? 2 : 3;
+    if (oarPairs > 0) {
+      const strokeRate = v.kind === 'fireship' ? 11.5 : v.kind === 'boss' ? 5.2 : 7.8;
+      const hullSpan = size * 0.56;
+      const oarLen = v.kind === 'boss' ? 24 : v.kind === 'barge' ? 16 : 13;
+      const flankY = size * 0.17;
+      ctx.save();
+      for (let i = 0; i < oarPairs; i++) {
+        const frac = i / (oarPairs - 1) - 0.5;
+        const ox = frac * hullSpan;
+        const sweep = Math.sin(clockSec * strokeRate + v.id * 0.7 + i * 0.55) * 0.48;
+        for (const side of [-1, 1] as const) {
+          const tipX = ox + Math.sin(sweep) * oarLen * 0.9;
+          const tipY = side * (flankY + Math.cos(sweep) * oarLen);
+          ctx.strokeStyle =
+            v.kind === 'boss'
+              ? 'rgba(229, 184, 91, 0.78)'
+              : 'rgba(196, 174, 142, 0.68)';
+          ctx.lineWidth = v.kind === 'boss' ? 2.1 : 1.4;
+          ctx.beginPath();
+          ctx.moveTo(ox, side * flankY * 0.78);
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+
+          if (sweep < -0.1) {
+            ctx.strokeStyle = 'rgba(242, 234, 217, 0.42)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
     // Fireship scorching flame aura underneath sprite
     if (v.kind === 'fireship') {
       ctx.save();
@@ -464,7 +526,7 @@ export class InkRenderer {
         ctx.stroke();
       }
 
-      // Boss Lacquer Armor Plating (Phase 1) vs Burning Flagship Hull (Phase 2)
+      // Boss Lacquer Armor Plating (Phase 1) vs Shattered Deck + Exposed Crimson-Gold Core (Phase 2)
       if (v.kind === 'boss') {
         if (v.bossPhase === 1) {
           ctx.strokeStyle = PALETTE.giltBright;
@@ -478,14 +540,30 @@ export class InkRenderer {
           ctx.ellipse(0, 0, size * 0.54, size * 0.35, 0, 0, Math.PI * 2);
           ctx.stroke();
         } else {
+          const corePulse = 0.85 + 0.15 * Math.sin(clockSec * 14);
+          // Jagged shattered lacquer fracture lines across mid-deck
+          ctx.strokeStyle = PALETTE.giltBright;
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          ctx.moveTo(-28, -14);
+          ctx.lineTo(-8, -4);
+          ctx.lineTo(-18, 12);
+          ctx.moveTo(26, -16);
+          ctx.lineTo(10, -2);
+          ctx.lineTo(22, 15);
+          ctx.stroke();
+
+          // Exposed blazing crimson-gold furnace core
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          const ember = ctx.createRadialGradient(0, 0, 8, 0, 0, size * 0.52);
-          ember.addColorStop(0, 'rgba(242, 100, 58, 0.45)');
-          ember.addColorStop(1, 'rgba(214, 50, 24, 0)');
-          ctx.fillStyle = ember;
+          const coreGrad = ctx.createRadialGradient(0, 0, 3, 0, 0, size * 0.46 * corePulse);
+          coreGrad.addColorStop(0, 'rgba(255, 245, 200, 0.96)');
+          coreGrad.addColorStop(0.28, 'rgba(246, 220, 147, 0.82)');
+          coreGrad.addColorStop(0.58, 'rgba(242, 100, 58, 0.62)');
+          coreGrad.addColorStop(1, 'rgba(214, 50, 24, 0)');
+          ctx.fillStyle = coreGrad;
           ctx.beginPath();
-          ctx.arc(0, 0, size * 0.52, 0, Math.PI * 2);
+          ctx.arc(0, 0, size * 0.46 * corePulse, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -1028,7 +1106,7 @@ export class InkRenderer {
 
     const w = 472;
     const x = WORLD.WIDTH * 0.5 - w * 0.5 + 48;
-    const y = 84;
+    const y = 94;
 
     ctx.save();
     ctx.fillStyle = 'rgba(16, 13, 12, 0.92)';
@@ -1149,6 +1227,48 @@ export class InkRenderer {
       ctx.stroke();
       ctx.restore();
     }
+
+    if (state.phaseShockwaves.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sw of state.phaseShockwaves) {
+        const alpha = Math.max(0, 1 - sw.radius / sw.maxRadius);
+        ctx.strokeStyle =
+          sw.tone === 'gilt'
+            ? `rgba(246, 220, 147, ${alpha * 0.92})`
+            : `rgba(242, 100, 58, ${alpha * 0.88})`;
+        ctx.lineWidth = 2 + alpha * 10;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawArmorShards(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.armorShards.length === 0) return;
+    ctx.save();
+    for (const sh of state.armorShards) {
+      const alpha = Math.max(0, sh.life / sh.maxLife);
+      ctx.save();
+      ctx.translate(sh.x, sh.y);
+      ctx.rotate(sh.rot);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = PALETTE.lacquerMid;
+      ctx.strokeStyle = sh.trimmedGilt ? PALETTE.giltBright : PALETTE.vermilionGlow;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-sh.w * 0.5, -sh.h * 0.5);
+      ctx.lineTo(sh.w * 0.45, -sh.h * 0.35);
+      ctx.lineTo(sh.w * 0.5, sh.h * 0.5);
+      ctx.lineTo(-sh.w * 0.35, sh.h * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   private drawCrossbowBolts(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -1224,58 +1344,61 @@ export class InkRenderer {
   }
 
   private drawCallouts(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.callouts.length === 0) return;
     ctx.save();
     ctx.textAlign = 'center';
     for (const c of state.callouts) {
-      const alpha = Math.min(1, c.ttl / (c.maxTtl * 0.45));
+      const age = c.maxTtl - c.ttl;
+      const enterProgress = Math.min(1, age / 0.14);
+      const slideX = (1 - enterProgress) * 26;
+      const alpha = Math.min(1, c.ttl / (c.maxTtl * 0.35)) * enterProgress;
+      const drawX = Math.min(WORLD.WIDTH - 132, c.x) + slideX;
+      const drawY = WORLD.CALLOUT_SLOT_Y[c.slot];
+
       if (c.stamp) {
-        // Carved Ming woodblock vermilion/gilt seal stamp with crisp spring pop-in!
-        const age = c.maxTtl - c.ttl;
-        const scale = age < 0.14 ? 1.55 - (age / 0.14) * 0.55 : 1.0;
+        const scale = age < 0.14 ? 1.24 - (age / 0.14) * 0.24 : 1.0;
         ctx.save();
-        ctx.translate(c.x, c.y);
+        ctx.translate(drawX, drawY);
         ctx.scale(scale, scale);
-        ctx.rotate(-0.05);
         ctx.globalAlpha = alpha;
-        ctx.font = 'bold 17px "Songti SC", "STSong", serif';
+        ctx.font = 'bold 14.5px "Songti SC", "STSong", serif';
         const tw = ctx.measureText(c.text).width;
-        const padX = 12;
-        const boxW = tw + padX * 2;
-        const boxH = 28;
+        const boxW = Math.min(236, tw + 24);
+        const boxH = 26;
 
-        ctx.fillStyle = c.tone === 'vermilion' ? '#8F1E0C' : 'rgba(18, 13, 11, 0.94)';
-        ctx.fillRect(-boxW / 2, -boxH / 2 - 4, boxW, boxH);
+        ctx.fillStyle = c.tone === 'vermilion' ? '#8F1E0C' : 'rgba(18, 13, 11, 0.95)';
+        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
         ctx.strokeStyle = c.tone === 'vermilion' ? PALETTE.giltBright : PALETTE.vermilionGlow;
-        ctx.lineWidth = 2.2;
-        ctx.strokeRect(-boxW / 2, -boxH / 2 - 4, boxW, boxH);
-        ctx.strokeStyle = 'rgba(242, 234, 217, 0.32)';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(-boxW / 2 + 3, -boxH / 2 - 1, boxW - 6, boxH - 6);
-
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
         ctx.fillStyle = c.tone === 'vermilion' ? PALETTE.ivory : PALETTE.giltBright;
-        ctx.fillText(c.text, 0, 2);
+        ctx.fillText(c.text, 0, 5);
         ctx.restore();
         continue;
       }
 
-      ctx.font = 'bold 14.5px "Songti SC", "STSong", serif';
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = 'bold 13px "Songti SC", "STSong", serif';
       const color =
         c.tone === 'pine'
-          ? `rgba(107, 194, 139, ${alpha})`
+          ? PALETTE.malachiteGlow
           : c.tone === 'vermilion'
-            ? `rgba(242, 100, 58, ${alpha})`
+            ? PALETTE.vermilionGlow
             : c.tone === 'gilt'
-              ? `rgba(246, 220, 147, ${alpha})`
-              : `rgba(242, 234, 217, ${alpha})`;
+              ? PALETTE.giltBright
+              : PALETTE.ivory;
 
       const textWidth = ctx.measureText(c.text).width;
-      ctx.fillStyle = `rgba(16, 13, 12, ${alpha * 0.84})`;
-      ctx.fillRect(c.x - textWidth / 2 - 10, c.y - 15, textWidth + 20, 22);
-      ctx.strokeStyle = `rgba(229, 184, 91, ${alpha * 0.42})`;
+      const boxW = Math.min(236, textWidth + 20);
+      ctx.fillStyle = 'rgba(16, 13, 12, 0.88)';
+      ctx.fillRect(drawX - boxW / 2, drawY - 12, boxW, 24);
+      ctx.strokeStyle = 'rgba(229, 184, 91, 0.45)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(c.x - textWidth / 2 - 10, c.y - 15, textWidth + 20, 22);
+      ctx.strokeRect(drawX - boxW / 2, drawY - 12, boxW, 24);
       ctx.fillStyle = color;
-      ctx.fillText(c.text, c.x, c.y);
+      ctx.fillText(c.text, drawX, drawY + 5);
+      ctx.restore();
     }
     ctx.restore();
   }

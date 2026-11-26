@@ -125,9 +125,9 @@ local STAGES = {
     hasStorm = false,
     endless = false,
     reefs = {
-      { x = 740, y = 215, r = 34 },
+      { x = 740, y = 228, r = 34 },
       { x = 610, y = 365, r = 36 },
-      { x = 810, y = 510, r = 34 },
+      { x = 810, y = 496, r = 34 },
     },
     spawns = {
       { at = 2,  kind = "merchant", lane = "north", sm = 1.0 },
@@ -139,8 +139,9 @@ local STAGES = {
       { at = 43, kind = "stealth",  lane = "south", sm = 1.0 },
       { at = 50, kind = "merchant", lane = "south", sm = 1.0 },
       { at = 57, kind = "fireship", lane = "south", sm = 1.05 },
-      { at = 63, kind = "barge",    lane = "south", sm = 1.0 },
-      { at = 70, kind = "fisher",   lane = "north", sm = 1.0 },
+      { at = 60, kind = "fisher",   lane = "north", sm = 1.0 },
+      { at = 64, kind = "barge",    lane = "south", sm = 1.0 },
+      { at = 71, kind = "fisher",   lane = "north", sm = 1.0 },
       { at = 76, kind = "raider",   lane = "north", sm = 1.12 },
       { at = 82, kind = "merchant", lane = "north", sm = 1.0 },
       { at = 86, kind = "merchant", lane = "south", sm = 1.0 },
@@ -280,16 +281,70 @@ local function resetCombo()
   game.comboMult = 1.0
 end
 
-local function addNotice(text, tone, stamp, x, y)
+-- Strictly non-overlapping 2-slot safe-lane notice queue (max 2 active, crisp 1.2s fade)
+local NOTICE_LANE_X = 1104
+local NOTICE_SLOT_Y = { 96, 132 }
+local MAX_NOTICES = 2
+local NOTICE_TTL = 1.2
+
+local function recordEnemySunk(v)
+  if (not v.alive) or isFriendly(v.kind) then return false end
+  v.alive = false
+  game.defeated = game.defeated + 1
+  game.sunkCount = game.defeated
+  if v.kind == "boss" then
+    game.bossDefeated = true
+  end
+  return true
+end
+
+local function addNotice(text, tone, stamp)
+  for _, existing in ipairs(game.notices) do
+    if existing.text == text then
+      existing.ttl = NOTICE_TTL
+      existing.maxTtl = NOTICE_TTL
+      return
+    end
+  end
+  while #game.notices >= MAX_NOTICES do
+    table.remove(game.notices, 1)
+  end
+  local slot = 1
+  if #game.notices == 1 and game.notices[1].slot == 1 then
+    slot = 2
+  end
   table.insert(game.notices, {
     text = text,
     tone = tone or C.ivory,
-    ttl = stamp and 1.55 or 2.0,
-    maxTtl = stamp and 1.55 or 2.0,
+    ttl = NOTICE_TTL,
+    maxTtl = NOTICE_TTL,
     stamp = stamp or false,
-    x = x or (WORLD_W * 0.52),
-    y = y or (110 + (#game.notices % 4) * 24),
+    slot = slot,
+    x = NOTICE_LANE_X,
+    y = NOTICE_SLOT_Y[slot],
   })
+end
+
+local function addArmorShatter(x, y, count)
+  for i = 1, count do
+    local a = (math.pi * 2 * i) / count + math.random() * 0.35
+    local spd = 75 + math.random() * 130
+    table.insert(game.armorShards, {
+      x = x + math.cos(a) * 18,
+      y = y + math.sin(a) * 12,
+      vx = math.cos(a) * spd,
+      vy = math.sin(a) * spd - 16,
+      rot = a,
+      vRot = (i % 2 == 0 and 1 or -1) * (4.5 + math.random() * 4),
+      w = 10 + (i % 4) * 3,
+      h = 5 + (i % 3) * 2,
+      life = 0.85 + math.random() * 0.35,
+      maxLife = 1.15,
+      gilt = (i % 2 == 0),
+    })
+  end
+  table.insert(game.phaseShockwaves, { x = x, y = y, r = 20, maxR = 260, tone = C.giltBright })
+  table.insert(game.phaseShockwaves, { x = x, y = y, r = 10, maxR = 340, tone = C.vermilionG })
 end
 
 local function addParticles(x, y, count, tone)
@@ -372,6 +427,7 @@ local function startStage(stageIdx)
     stars = 0,
     saved = 0,
     defeated = 0,
+    sunkCount = 0,
     friendlyLost = 0,
     bossSpawned = false,
     bossDefeated = false,
@@ -387,6 +443,8 @@ local function startStage(stageIdx)
     vessels = {},
     bolts = {},
     particles = {},
+    armorShards = {},
+    phaseShockwaves = {},
     notices = {},
   }
   addNotice("Watchtower Lit: " .. stage.name, C.giltBright)
@@ -426,8 +484,8 @@ local function spawnVessel(kind, lane, sm)
     v.bossArmorHp = 4.05
     v.bossMaxArmorHp = 4.05
     v.bossCharge = 0
-    v.bossChargeDur = 3.6
-    v.bossAttackCd = 5.2
+    v.bossChargeDur = 3.8
+    v.bossAttackCd = 2.2
     v.bossStun = 0
     game.bossSpawned = true
     playSfx("boss")
@@ -681,63 +739,65 @@ local function applyBoltHit(v, critPow)
       addParticles(v.x - 16, v.y, 16, C.giltBright)
       if v.bossArmorHp <= 0 then
         v.bossPhase = 2
-        game.hitStop = 0.095
-        triggerShake(0.36, 1, -0.4)
+        game.hitStop = 0.11
+        triggerShake(0.42, 1, -0.4)
+        playSfx("bell")
         playSfx("boss")
+        addArmorShatter(v.x, v.y, 18)
         addParticles(v.x, v.y, 32, C.vermilionG)
-        addNotice("ARMOR SHATTERED! PHASE 2!", C.vermilionG, true, v.x, v.y - 46)
+        addNotice("ARMOR SHATTERED! PHASE 2!", C.vermilionG, true)
       else
         game.hitStop = 0.045
         triggerShake(0.16, 0.8, 0)
         playSfx("hit")
-        addNotice("ARMOR BREAK +35%!", C.giltBright, true, v.x, v.y - 36)
+        addNotice("ARMOR BREAK +35%!", C.giltBright, true)
       end
       return
     end
     v.hp = math.max(0, roundHp(v.hp - total))
     if v.hp <= 0 then
-      v.alive = false
-      game.defeated = game.defeated + 1
-      game.bossDefeated = true
-      game.triumphStamp = 3.6
-      game.oil = math.min(100, game.oil + 25)
-      bumpCombo(1200)
-      game.hitStop = 0.12
-      triggerShake(0.46, 1, 0)
-      playSfx("boss")
-      addParticles(v.x, v.y, 40, C.vermilionG)
-      addParticles(v.x, v.y, 30, C.giltBright)
-      addNotice("FLAGSHIP BOSS SUNK!", C.vermilionG, true, v.x, v.y - 34)
+      if recordEnemySunk(v) then
+        game.triumphStamp = 3.6
+        game.oil = math.min(100, game.oil + 25)
+        bumpCombo(1200)
+        game.hitStop = 0.12
+        triggerShake(0.46, 1, 0)
+        playSfx("boss")
+        addArmorShatter(v.x, v.y, 22)
+        addParticles(v.x, v.y, 40, C.vermilionG)
+        addParticles(v.x, v.y, 30, C.giltBright)
+        addNotice("FLAGSHIP BOSS SUNK!", C.vermilionG, true)
+      end
     else
       game.hitStop = 0.05
       triggerShake(0.18, 0.9, 0)
       playSfx("hit")
       addParticles(v.x, v.y, 18, C.vermilionG)
-      addNotice("ARMOR BREAK CRIT!", C.vermilionG, true, v.x, v.y - 34)
+      addNotice("ARMOR BREAK CRIT!", C.vermilionG, true)
     end
     return
   end
 
   v.hp = roundHp(v.hp - dmg)
   if v.hp <= 0 then
-    v.alive = false
-    game.defeated = game.defeated + 1
-    local pts = (v.kind == "barge" and 240) or (v.kind == "fireship" and 210) or (v.kind == "stealth" and 190) or 130
-    local oilGain = (v.kind == "barge" and 9) or ((v.kind == "stealth" or v.kind == "fireship") and 7) or 5
-    game.oil = math.min(100, game.oil + oilGain)
-    bumpCombo(pts)
-    triggerShake(0.22, 0.9, 0)
-    game.hitStop = 0.055
-    playSfx("sunk")
-    addParticles(v.x, v.y, 20, C.vermilionG)
-    addParticles(v.x, v.y, 12, C.giltBright)
-    addNotice(isCrit and "ARMOR BREAK! SUNK!" or "Raider Sunk!", C.vermilionG, isCrit, v.x, v.y - 24)
+    if recordEnemySunk(v) then
+      local pts = (v.kind == "barge" and 240) or (v.kind == "fireship" and 210) or (v.kind == "stealth" and 190) or 130
+      local oilGain = (v.kind == "barge" and 9) or ((v.kind == "stealth" or v.kind == "fireship") and 7) or 5
+      game.oil = math.min(100, game.oil + oilGain)
+      bumpCombo(pts)
+      triggerShake(0.22, 0.9, 0)
+      game.hitStop = 0.055
+      playSfx("sunk")
+      addParticles(v.x, v.y, 20, C.vermilionG)
+      addParticles(v.x, v.y, 12, C.giltBright)
+      addNotice(isCrit and "ARMOR BREAK! SUNK!" or "Raider Sunk!", C.vermilionG, isCrit)
+    end
   else
     triggerShake(0.14, 0.65, 0)
     game.hitStop = 0.035
     playSfx("hit")
     addParticles(v.x, v.y, 12, C.giltBright)
-    addNotice("ARMOR CRACKED!", C.giltBright, isCrit, v.x, v.y - 22)
+    addNotice("ARMOR CRACKED!", C.giltBright, isCrit)
   end
 end
 
@@ -885,17 +945,20 @@ function love.update(dt)
     end
   end
 
-  -- Urgent war-drum pulse when Boss or Fireship is active
-  local hasBoss, hasFire = false, false
+  -- Urgent war-drum pulse (accelerates in Boss Phase 2!)
+  local hasBoss, hasBossP2, hasFire = false, false, false
   for _, v in ipairs(game.vessels) do
-    if v.alive and v.kind == "boss" then hasBoss = true end
+    if v.alive and v.kind == "boss" then
+      hasBoss = true
+      if v.bossPhase == 2 then hasBossP2 = true end
+    end
     if v.alive and v.kind == "fireship" then hasFire = true end
   end
   if hasBoss or hasFire then
     drumTimer = drumTimer - dt
     if drumTimer <= 0 then
       playSfx("drum")
-      drumTimer = hasBoss and 0.42 or 0.65
+      drumTimer = hasBossP2 and 0.26 or (hasBoss and 0.42 or 0.65)
     end
   end
 
@@ -970,13 +1033,15 @@ function love.update(dt)
         if not isFriendly(v.kind) and v.bellHold > 0 then speed = speed * 0.42 end
 
         local steerY = (targetY - v.y) * 0.65
+        local dodgeLit = false
         for _, rf in ipairs(game.stage.reefs) do
           local dx, dy = v.x - rf.x, v.y - rf.y
           local d = math.sqrt(dx * dx + dy * dy)
-          if d < rf.r + 54 and v.x > rf.x - 16 then
+          if d < rf.r + 64 and v.x > rf.x - 16 then
             if isFriendly(v.kind) then
               if v.litNow or game.beaconActive > 0 or v.bellHold > 0 then
-                steerY = steerY + (dy >= 0 and 140 or -140)
+                steerY = steerY + (dy >= 0 and 165 or -165)
+                dodgeLit = true
               elseif d < rf.r + 13 then
                 v.alive = false
                 game.friendlyLost = game.friendlyLost + 1
@@ -997,21 +1062,21 @@ function love.update(dt)
             v.stalled = false
           elseif v.x <= WALL_X + 26 and not gateOpen then
             if v.kind == "fireship" then
-              v.alive = false
-              game.defeated = game.defeated + 1
-              if game.gateChainLock[v.lane] > 0 then
-                game.oil = math.min(100, game.oil + 6)
-                bumpCombo(200)
-                game.hitStop = 0.06
-                triggerShake(0.24, -1, 0)
-                playSfx("bell")
-                addParticles(WALL_X + 16, v.y, 24, C.giltBright)
-                addNotice("CHAIN BLOCK! 0 DMG!", C.giltBright, true, WALL_X + 86, v.y - 24)
-              else
-                game.fortressHp = math.max(0, game.fortressHp - 8)
-                triggerShake(0.2, -0.8, 0)
-                playSfx("hit")
-                addNotice("Gate Shielded Fireship -8", C.vermilionG)
+              if recordEnemySunk(v) then
+                if game.gateChainLock[v.lane] > 0 then
+                  game.oil = math.min(100, game.oil + 6)
+                  bumpCombo(200)
+                  game.hitStop = 0.06
+                  triggerShake(0.24, -1, 0)
+                  playSfx("bell")
+                  addParticles(WALL_X + 16, v.y, 24, C.giltBright)
+                  addNotice("CHAIN BLOCK! 0 DMG!", C.giltBright, true)
+                else
+                  game.fortressHp = math.max(0, game.fortressHp - 8)
+                  triggerShake(0.2, -0.8, 0)
+                  playSfx("hit")
+                  addNotice("Gate Shielded Fireship -8", C.vermilionG)
+                end
               end
             else
               v.x = WALL_X + 26
@@ -1033,7 +1098,8 @@ function love.update(dt)
             end
           else
             v.stalled = false
-            local vy = clamp(steerY, -78, 78)
+            local maxVy = dodgeLit and 98 or 78
+            local vy = clamp(steerY, -maxVy, maxVy)
             v.x = v.x - speed * dt
             v.y = clamp(v.y + vy * dt, 98, WORLD_H - 98)
             local wantH = clamp(math.atan2(-vy, math.max(18, speed)), -0.42, 0.42)
@@ -1107,9 +1173,26 @@ function love.update(dt)
   end
   game.particles = nextParticles
 
+  local nextShards = {}
+  for _, sh in ipairs(game.armorShards) do
+    sh.x = sh.x + sh.vx * dt
+    sh.y = sh.y + sh.vy * dt
+    sh.vy = sh.vy + 120 * dt
+    sh.rot = sh.rot + sh.vRot * dt
+    sh.life = sh.life - dt
+    if sh.life > 0 then table.insert(nextShards, sh) end
+  end
+  game.armorShards = nextShards
+
+  local nextWaves = {}
+  for _, sw in ipairs(game.phaseShockwaves) do
+    sw.r = sw.r + 560 * dt
+    if sw.r < sw.maxR then table.insert(nextWaves, sw) end
+  end
+  game.phaseShockwaves = nextWaves
+
   local nextNotices = {}
   for _, n in ipairs(game.notices) do
-    n.y = n.y - 12 * dt
     n.ttl = n.ttl - dt
     if n.ttl > 0 then table.insert(nextNotices, n) end
   end
@@ -1124,7 +1207,7 @@ function love.update(dt)
     for _, sp in ipairs(game.stage.spawns) do
       if sp.kind == "boss" then stageHasBoss = true break end
     end
-    local bossCleared = (not stageHasBoss) or (game.bossDefeated and not bossAliveNow)
+    local bossCleared = (not stageHasBoss) or (game.bossDefeated and not bossAliveNow and game.sunkCount >= 1)
     local cleared = (game.nextSpawn > #game.stage.spawns and #game.vessels == 0 and game.elapsed > 10)
     if (game.remaining <= 0 or cleared) and not bossAliveNow then
       if game.saved >= game.stage.minSaved and bossCleared then
@@ -1334,12 +1417,30 @@ function love.draw()
         end
         local sp = showFriendly and art.merchant or art.raider
         local sz = (v.kind == "boss" and 146) or (v.kind == "barge" and 96) or (v.kind == "fisher" and 66) or 82
+        -- Dynamic sweeping oars
+        local oarPairs = (v.kind == "boss" and 7) or (v.kind == "barge" and 5) or 3
+        local oarLen = (v.kind == "boss" and 22) or 13
+        love.graphics.setColor(C.gilt[1], C.gilt[2], C.gilt[3], 0.65)
+        for oi = 0, oarPairs - 1 do
+          local ox = v.x + ((oi / math.max(1, oarPairs - 1)) - 0.5) * sz * 0.54
+          local sweep = math.sin(clockSec * 7.5 + v.id + oi * 0.5) * 0.45
+          love.graphics.line(ox, v.y - sz * 0.14, ox + math.sin(sweep) * oarLen, v.y - sz * 0.16 - math.cos(sweep) * oarLen)
+          love.graphics.line(ox, v.y + sz * 0.14, ox + math.sin(sweep) * oarLen, v.y + sz * 0.16 + math.cos(sweep) * oarLen)
+        end
         if sp then
           love.graphics.setColor(1, 1, 1, (v.litNow or v.kind == "boss") and 1.0 or 0.72)
           drawSpriteCentered(sp, v.x, v.y, sz, v.heading)
         else
           love.graphics.setColor(showFriendly and C.ivory or C.vermilion)
           love.graphics.ellipse("fill", v.x, v.y, sz * 0.34, sz * 0.16)
+        end
+        if v.kind == "boss" and v.bossPhase == 2 then
+          love.graphics.setBlendMode("add")
+          love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.65)
+          love.graphics.circle("fill", v.x, v.y, sz * 0.34)
+          love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], 0.85)
+          love.graphics.circle("fill", v.x, v.y, sz * 0.16)
+          love.graphics.setBlendMode("alpha")
         end
         if v.armorBreak > 0 and not showFriendly then
           love.graphics.setColor(C.giltBright)
@@ -1445,24 +1546,48 @@ function love.draw()
       love.graphics.circle("fill", x, y, 4.4)
     end
 
+    for _, sw in ipairs(game.phaseShockwaves) do
+      local alpha = clamp(1 - sw.r / sw.maxR, 0, 1)
+      love.graphics.setColor(sw.tone[1], sw.tone[2], sw.tone[3], alpha * 0.9)
+      love.graphics.setLineWidth(2 + alpha * 8)
+      love.graphics.circle("line", sw.x, sw.y, sw.r)
+    end
+    love.graphics.setLineWidth(1)
+
+    for _, sh in ipairs(game.armorShards) do
+      local alpha = clamp(sh.life / sh.maxLife, 0, 1)
+      love.graphics.push()
+      love.graphics.translate(sh.x, sh.y)
+      love.graphics.rotate(sh.rot)
+      love.graphics.setColor(C.lacquerMid[1], C.lacquerMid[2], C.lacquerMid[3], alpha)
+      love.graphics.rectangle("fill", -sh.w * 0.5, -sh.h * 0.5, sh.w, sh.h)
+      local border = sh.gilt and C.giltBright or C.vermilionG
+      love.graphics.setColor(border[1], border[2], border[3], alpha)
+      love.graphics.rectangle("line", -sh.w * 0.5, -sh.h * 0.5, sh.w, sh.h)
+      love.graphics.pop()
+    end
+
     for _, p in ipairs(game.particles) do
       love.graphics.setColor(p.tone[1], p.tone[2], p.tone[3], clamp(p.life / p.maxLife, 0, 1))
       love.graphics.circle("fill", p.x, p.y, p.size)
     end
 
-    -- Woodblock stamp notices
-    love.graphics.setFont(fonts.body)
+    -- Strictly non-overlapping 2-slot safe-lane notice stamps
+    love.graphics.setFont(fonts.small)
     for _, n in ipairs(game.notices) do
-      local alpha = clamp(n.ttl / (n.maxTtl * 0.45), 0, 1)
+      local alpha = clamp(n.ttl / (n.maxTtl * 0.38), 0, 1)
+      local ny = NOTICE_SLOT_Y[n.slot] or NOTICE_SLOT_Y[1]
       if n.stamp then
-        love.graphics.setColor(C.vermilionD[1], C.vermilionD[2], C.vermilionD[3], alpha * 0.92)
-        love.graphics.rectangle("fill", n.x - 105, n.y - 12, 210, 26)
+        love.graphics.setColor(C.vermilionD[1], C.vermilionD[2], C.vermilionD[3], alpha * 0.94)
+        love.graphics.rectangle("fill", NOTICE_LANE_X - 110, ny - 13, 220, 26)
         love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], alpha)
-        love.graphics.rectangle("line", n.x - 105, n.y - 12, 210, 26)
-        love.graphics.printf(n.text, n.x - 105, n.y - 7, 210, "center")
+        love.graphics.rectangle("line", NOTICE_LANE_X - 110, ny - 13, 220, 26)
+        love.graphics.printf(n.text, NOTICE_LANE_X - 106, ny - 7, 212, "center")
       else
+        love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], alpha * 0.88)
+        love.graphics.rectangle("fill", NOTICE_LANE_X - 110, ny - 12, 220, 24)
         love.graphics.setColor(n.tone[1], n.tone[2], n.tone[3], alpha)
-        love.graphics.print(n.text, n.x - 80, n.y)
+        love.graphics.printf(n.text, NOTICE_LANE_X - 106, ny - 7, 212, "center")
       end
     end
 

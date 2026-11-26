@@ -135,9 +135,9 @@ export const CAMPAIGN_STAGES: StageConfig[] = [
     defeatInscription:
       '「火船焚闸，大潮挟铁舸突进内河。」\n善用「明灯破甲 + 铁链断闸 + 鸣钟暂泊」三拍协同！',
     reefs: [
-      { id: 'r4-1', x: 740, y: 215, radius: 34 },
+      { id: 'r4-1', x: 740, y: 228, radius: 34 },
       { id: 'r4-2', x: 610, y: 365, radius: 36 },
-      { id: 'r4-3', x: 810, y: 510, radius: 34 },
+      { id: 'r4-3', x: 810, y: 496, radius: 34 },
     ],
     spawns: [
       { atSec: 2, kind: 'merchant', lane: 'north' },
@@ -149,8 +149,9 @@ export const CAMPAIGN_STAGES: StageConfig[] = [
       { atSec: 43, kind: 'stealth', lane: 'south' },
       { atSec: 50, kind: 'merchant', lane: 'south' },
       { atSec: 57, kind: 'fireship', lane: 'south', speedMul: 1.05 },
-      { atSec: 63, kind: 'barge', lane: 'south' },
-      { atSec: 70, kind: 'fisher', lane: 'north' },
+      { atSec: 60, kind: 'fisher', lane: 'north' },
+      { atSec: 64, kind: 'barge', lane: 'south' },
+      { atSec: 71, kind: 'fisher', lane: 'north' },
       { atSec: 76, kind: 'raider', lane: 'north', speedMul: 1.12 },
       { atSec: 82, kind: 'merchant', lane: 'north' },
       { atSec: 86, kind: 'merchant', lane: 'south' },

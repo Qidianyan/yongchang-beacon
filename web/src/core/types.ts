@@ -122,6 +122,8 @@ export interface FloatingCallout {
   maxTtl: number;
   /** Render as carved vermilion/gilt woodblock seal stamp */
   stamp?: boolean;
+  /** Fixed non-overlapping safe lane slot (0 or 1; max 2 active simultaneously) */
+  slot: 0 | 1;
 }
 
 export interface EmberParticle {
@@ -133,6 +135,28 @@ export interface EmberParticle {
   life: number;
   maxLife: number;
   tone: 'vermilion' | 'gilt' | 'ash' | 'pine' | 'foam';
+}
+
+export interface ArmorShard {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vRot: number;
+  w: number;
+  h: number;
+  life: number;
+  maxLife: number;
+  trimmedGilt: boolean;
+}
+
+export interface PhaseShockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  tone: 'vermilion' | 'gilt';
 }
 
 export interface AudioEvent {
@@ -208,7 +232,9 @@ export interface GameState {
   comboMultiplier: number;
   stars: 0 | 1 | 2 | 3;
   savedCount: number;
+  /** Total hostile vessels sunk/destroyed (kept strictly in sync with sunkCount) */
   defeatedCount: number;
+  sunkCount: number;
   friendlyLost: number;
   decoysUnmasked: number;
   bossInterruptCount: number;
@@ -225,6 +251,8 @@ export interface GameState {
   bolts: CrossbowBolt[];
   callouts: FloatingCallout[];
   particles: EmberParticle[];
+  armorShards: ArmorShard[];
+  phaseShockwaves: PhaseShockwave[];
   pendingAudio: AudioEvent[];
   guideMessage: string;
   screenShakeSec: number;
@@ -249,4 +277,6 @@ export const WORLD = {
   BEACON_SOUTH: { x: 118, y: 598 },
   MIN_BEAM_ANGLE: -1.06,
   MAX_BEAM_ANGLE: 1.06,
+  CALLOUT_LANE_X: 1116,
+  CALLOUT_SLOT_Y: [98, 134] as readonly [number, number],
 } as const;

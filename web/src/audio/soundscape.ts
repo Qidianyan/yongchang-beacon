@@ -3,7 +3,7 @@ import type { AudioEvent } from '../core/types';
 // Chinese Pentatonic Scale (D Gong / 宫商角徵羽: D4, E4, G4, A4, B4, D5, E5)
 const PENTATONIC_HZ = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25];
 
-export type MusicThreatLevel = 'normal' | 'fireship' | 'boss';
+export type MusicThreatLevel = 'normal' | 'fireship' | 'boss' | 'boss_phase2';
 
 export class Soundscape {
   private ctx: AudioContext | null = null;
@@ -80,35 +80,38 @@ export class Soundscape {
     }
 
     this.musicTimer -= dt;
+    const isBoss = threat === 'boss' || threat === 'boss_phase2';
+    const isBossP2 = threat === 'boss_phase2';
     if (this.musicTimer <= 0) {
-      const motif =
-        threat === 'boss' ? [0, 3, 2, 5, 4, 3, 0, 1] : [0, 2, 3, 5, 4, 2, 1, 3];
+      const motif = isBoss ? [0, 3, 2, 5, 4, 3, 0, 1] : [0, 2, 3, 5, 4, 2, 1, 3];
       const idx = motif[this.noteStep % motif.length];
       const octaveMul =
-        threat === 'boss' && this.noteStep % 2 === 0
+        isBoss && this.noteStep % 2 === 0
           ? 0.5
           : intensity > 0.65 && this.noteStep % 4 === 0
             ? 0.5
             : 1;
       const freq = PENTATONIC_HZ[idx] * octaveMul;
-      this.playGuqinNote(freq, threat === 'boss' ? 1.35 : 1.85, 0.09 + intensity * 0.045);
+      this.playGuqinNote(freq, isBoss ? 1.25 : 1.85, 0.09 + intensity * 0.045);
       this.noteStep += 1;
-      const baseTempo = threat === 'boss' ? 0.72 : threat === 'fireship' ? 1.05 : 2.25;
-      this.musicTimer = Math.max(0.55, baseTempo - intensity * 0.55);
+      const baseTempo = isBossP2 ? 0.56 : isBoss ? 0.72 : threat === 'fireship' ? 1.05 : 2.25;
+      this.musicTimer = Math.max(0.45, baseTempo - intensity * 0.5);
     }
 
-    // Dynamic Ming war-drum ostinato when Fireship or Stage 5 Flagship Boss is on the bay!
+    // Dynamic Ming war-drum ostinato (accelerates to urgent double-time on Boss Phase 2!)
     if (threat !== 'normal') {
       this.drumTimer -= dt;
       if (this.drumTimer <= 0) {
         const isAccent = this.drumStep % 4 === 0;
-        const isBoss = threat === 'boss';
-        this.playTangguPulse(isAccent ? 124 : 96, isBoss ? (isAccent ? 0.32 : 0.18) : 0.16);
-        if (isBoss && this.drumStep % 8 === 6) {
-          this.playBronzeBell(310, 0.75);
+        this.playTangguPulse(
+          isAccent ? (isBossP2 ? 138 : 124) : 96,
+          isBoss ? (isAccent ? 0.34 : 0.2) : 0.16
+        );
+        if (isBoss && this.drumStep % (isBossP2 ? 6 : 8) === 4) {
+          this.playBronzeBell(isBossP2 ? 360 : 310, 0.7);
         }
         this.drumStep += 1;
-        this.drumTimer = isBoss ? 0.34 : 0.52;
+        this.drumTimer = isBossP2 ? 0.24 : isBoss ? 0.34 : 0.52;
       }
     } else {
       this.drumTimer = 0.2;
@@ -164,7 +167,10 @@ export class Soundscape {
         this.playGuqinNote(587.33, 0.9, 0.22, 0.08);
         break;
       case 'boss_phase2':
-        this.playLowGong(88, 1.4, 0.36);
+        // Bronze cracking bell + shattering lacquer armor + accelerating Ming war drums
+        this.playBronzeBell(528, 1.35);
+        this.playLowGong(82, 1.5, 0.38);
+        this.playFireFlare();
         this.playWarDrum();
         break;
       case 'boss_defeat':

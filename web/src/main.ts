@@ -282,7 +282,7 @@ function bootstrap(): void {
     stageDialogStats.hidden = false;
     stageDialogStats.innerHTML = `
       <div class="stat-box"><span>归航入港</span><strong>${state.savedCount} 舟</strong></div>
-      <div class="stat-box"><span>击沉倭舰</span><strong>${state.defeatedCount} 艘</strong></div>
+      <div class="stat-box"><span>击沉倭舰</span><strong>${state.sunkCount} 艘</strong></div>
       <div class="stat-box"><span>最高连击</span><strong>${state.maxCombo} 连 (${state.comboMultiplier.toFixed(2)}×)</strong></div>
       <div class="stat-box"><span>守夜功绩</span><strong>${state.score}</strong></div>
     `;
@@ -613,7 +613,7 @@ function bootstrap(): void {
     valSaved.textContent = state.stage.endless
       ? `${state.savedCount} 舟`
       : `${state.savedCount} / ${state.stage.minSaved}`;
-    valDefeated.textContent = String(state.defeatedCount);
+    valDefeated.textContent = String(state.sunkCount);
     valTimer.textContent = formatClock(state.remainingSec);
 
     if (state.comboCount >= 2) {
@@ -711,8 +711,11 @@ function bootstrap(): void {
         audio.handleEvent(ev);
       }
       const hostileRatio = Math.min(1, state.vessels.length / 4);
-      const threat: MusicThreatLevel = state.vessels.some((v) => v.alive && v.kind === 'boss')
-        ? 'boss'
+      const activeBoss = state.vessels.find((v) => v.alive && v.kind === 'boss');
+      const threat: MusicThreatLevel = activeBoss
+        ? activeBoss.bossPhase === 2
+          ? 'boss_phase2'
+          : 'boss'
         : state.vessels.some((v) => v.alive && v.kind === 'fireship')
           ? 'fireship'
           : 'normal';
