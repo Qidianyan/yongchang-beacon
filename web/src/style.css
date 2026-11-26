@@ -727,6 +727,10 @@ dialog::backdrop {
   padding-bottom: 10px;
 }
 
+.dialog-title:focus {
+  outline: none;
+}
+
 .dialog-body {
   margin: 0 0 16px;
   font-size: 14.5px;

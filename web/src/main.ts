@@ -251,6 +251,8 @@ function bootstrap(): void {
     stageDialogSecondary.hidden = true;
 
     if (!stageDialog.open) stageDialog.showModal();
+    const sheet = stageDialog.querySelector<HTMLElement>('.dialog-sheet');
+    if (sheet) sheet.scrollTop = 0;
   }
 
   function openStageResult(): void {
@@ -303,6 +305,8 @@ function bootstrap(): void {
     }
 
     if (!stageDialog.open) stageDialog.showModal();
+    const sheet = stageDialog.querySelector<HTMLElement>('.dialog-sheet');
+    if (sheet) sheet.scrollTop = 0;
   }
 
   function returnToTitle(): void {
@@ -340,6 +344,8 @@ function bootstrap(): void {
       state.phase = 'paused';
     }
     if (!codexDialog.open) codexDialog.showModal();
+    const sheet = codexDialog.querySelector<HTMLElement>('.dialog-sheet');
+    if (sheet) sheet.scrollTop = 0;
   }
 
   // Native <dialog> close listeners (read and reset returnValue per modern-web-guidance)
