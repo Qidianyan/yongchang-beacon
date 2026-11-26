@@ -283,7 +283,7 @@ end
 
 -- Strictly non-overlapping 2-slot safe-lane notice queue (max 2 active, crisp 1.2s fade)
 local NOTICE_LANE_X = 1104
-local NOTICE_SLOT_Y = { 96, 132 }
+local NOTICE_SLOT_Y = { 106, 142 }
 local MAX_NOTICES = 2
 local NOTICE_TTL = 1.2
 
@@ -329,6 +329,7 @@ local function addArmorShatter(x, y, count)
   for i = 1, count do
     local a = (math.pi * 2 * i) / count + math.random() * 0.35
     local spd = 75 + math.random() * 130
+    local shLife = 0.85 + math.random() * 0.35
     table.insert(game.armorShards, {
       x = x + math.cos(a) * 18,
       y = y + math.sin(a) * 12,
@@ -338,8 +339,8 @@ local function addArmorShatter(x, y, count)
       vRot = (i % 2 == 0 and 1 or -1) * (4.5 + math.random() * 4),
       w = 10 + (i % 4) * 3,
       h = 5 + (i % 3) * 2,
-      life = 0.85 + math.random() * 0.35,
-      maxLife = 1.15,
+      life = shLife,
+      maxLife = shLife,
       gilt = (i % 2 == 0),
     })
   end
@@ -993,6 +994,32 @@ function love.update(dt)
         end
       end
 
+      -- Fireship blazing spark fountain & Boss Phase 2 exposed furnace embers
+      if v.kind == "fireship" and math.random() < dt * 26 then
+        table.insert(game.particles, {
+          x = v.x + (math.random() < 0.5 and 20 or -12),
+          y = v.y + (math.random() * 14 - 7),
+          vx = 24 + math.random() * 48,
+          vy = -26 + math.random() * 40,
+          size = 2.4 + math.random() * 1.8,
+          life = 0.44,
+          maxLife = 0.44,
+          tone = math.random() < 0.5 and C.vermilionG or C.giltBright,
+        })
+      end
+      if v.kind == "boss" and v.bossPhase == 2 and math.random() < dt * 20 then
+        table.insert(game.particles, {
+          x = v.x + (math.random() * 34 - 17),
+          y = v.y + (math.random() * 24 - 12),
+          vx = 14 + math.random() * 28,
+          vy = -34 - math.random() * 24,
+          size = 2.6 + math.random() * 1.6,
+          life = 0.52,
+          maxLife = 0.52,
+          tone = math.random() < 0.35 and C.giltBright or C.vermilionG,
+        })
+      end
+
       if v.kind == "boss" then
         local slow = (v.armorBreak > 0) and ARMOR_BREAK_SLOW or 1.0
         local siegeX = (v.bossPhase == 2) and 785 or 845
@@ -1001,6 +1028,11 @@ function love.update(dt)
         local desiredY = TOWER_Y + math.sin(game.elapsed * ((v.bossPhase == 2) and 0.62 or 0.42)) * ((v.bossPhase == 2) and 155 or 120)
         local vy = clamp((desiredY - v.y) * 1.15, -56, 56) * slow * ((v.bossStun > 0) and 0.25 or 1.0)
         v.y = clamp(v.y + vy * dt, 160, WORLD_H - 160)
+        local lastBw = v.wake[#v.wake]
+        if (not lastBw) or math.sqrt((v.x - lastBw.x) ^ 2 + (v.y - lastBw.y) ^ 2) >= 16 then
+          table.insert(v.wake, { x = v.x + 48, y = v.y })
+          if #v.wake > 10 then table.remove(v.wake, 1) end
+        end
         if v.bossStun <= 0 and v.x <= 930 then
           if (v.bossCharge or 0) > 0 then
             v.bossCharge = v.bossCharge + dt
@@ -1216,7 +1248,7 @@ function love.update(dt)
         elseif game.fortressHp >= 55 then game.stars = 2
         else game.stars = 1 end
         stageStars[game.stage.id] = math.max(stageStars[game.stage.id] or 0, game.stars)
-      elseif (game.remaining <= 0 or cleared) and bossCleared then
+      elseif (game.remaining <= 0 or cleared) and ((not stageHasBoss) or game.bossDefeated) then
         game.stars = 0
         game.phase = "defeat"
       end
@@ -1406,10 +1438,23 @@ function love.draw()
         love.graphics.ellipse("fill", v.x, v.y, 24, 10)
       else
         if #v.wake >= 2 then
-          love.graphics.setColor(v.kind == "fireship" and C.vermilionG or C.ivory)
+          local spread = (v.kind == "boss") and 18 or 7
+          local wc = (v.kind == "fireship") and C.vermilionG or (showFriendly and C.ivory or C.gilt)
           for i = 2, #v.wake do
-            love.graphics.line(v.wake[i - 1].x, v.wake[i - 1].y, v.wake[i].x, v.wake[i].y)
+            local ratio = i / #v.wake
+            local curl = math.sin(clockSec * 7 + i * 1.15 + v.id) * (3.2 * ratio)
+            love.graphics.setColor(wc[1], wc[2], wc[3], 0.46 * ratio)
+            love.graphics.setLineWidth((v.kind == "boss" and 2.5 or 1.4) + ratio * 1.8)
+            love.graphics.line(
+              v.wake[i - 1].x, v.wake[i - 1].y - spread * ratio,
+              v.wake[i].x, v.wake[i].y - (spread + 3.5) * ratio + curl
+            )
+            love.graphics.line(
+              v.wake[i - 1].x, v.wake[i - 1].y + spread * ratio,
+              v.wake[i].x, v.wake[i].y + (spread + 3.5) * ratio - curl
+            )
           end
+          love.graphics.setLineWidth(1)
         end
         if v.kind == "fireship" then
           love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.45)
@@ -1615,7 +1660,7 @@ function love.draw()
       string.format(
         "%s | HP:%d | Oil:%d | Saved:%d/%d | Sunk:%d | Combo:%dx(%.2f) | Time:%ds",
         game.stage.name, math.floor(game.fortressHp), math.floor(game.oil),
-        game.saved, game.stage.minSaved, game.defeated, game.comboCount, game.comboMult, math.ceil(game.remaining)
+        game.saved, game.stage.minSaved, game.sunkCount, game.comboCount, game.comboMult, math.ceil(game.remaining)
       ),
       16, 14
     )
@@ -1641,7 +1686,7 @@ function love.draw()
     love.graphics.setFont(fonts.title)
     love.graphics.setColor(C.ivory)
     if game.phase == "title" then
-      love.graphics.printf("BEACON OF YONGCHANG (V4 Champion)", 200, 205, 880, "center")
+      love.graphics.printf("BEACON OF YONGCHANG (V5 Champion)", 200, 205, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.setColor(C.gilt)
       love.graphics.printf("2026 OSGJ Watch & Guard | Fog Armor-Break + Linked Beacons + 4 Enemy Classes + Flagship Boss", 200, 270, 880, "center")
@@ -1659,14 +1704,14 @@ function love.draw()
       love.graphics.printf("DAWN BREAKS - YONGCHANG SECURE! [" .. starTxt .. "]", 200, 230, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.printf(
-        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] for Next Stage", game.saved, game.defeated, game.maxCombo, game.score),
+        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] for Next Stage", game.saved, game.sunkCount, game.maxCombo, game.score),
         220, 320, 840, "center"
       )
     elseif game.phase == "defeat" then
       love.graphics.printf("BEACON DIMMED - FORTRESS BREACHED", 200, 230, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.printf(
-        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] to Retry Stage", game.saved, game.defeated, game.maxCombo, game.score),
+        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] to Retry Stage", game.saved, game.sunkCount, game.maxCombo, game.score),
         220, 320, 840, "center"
       )
     end

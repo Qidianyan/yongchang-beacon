@@ -1106,7 +1106,7 @@ export class InkRenderer {
 
     const w = 472;
     const x = WORLD.WIDTH * 0.5 - w * 0.5 + 48;
-    const y = 94;
+    const y = 100;
 
     ctx.save();
     ctx.fillStyle = 'rgba(16, 13, 12, 0.92)';
@@ -1372,7 +1372,7 @@ export class InkRenderer {
         ctx.lineWidth = 1.8;
         ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
         ctx.fillStyle = c.tone === 'vermilion' ? PALETTE.ivory : PALETTE.giltBright;
-        ctx.fillText(c.text, 0, 5);
+        ctx.fillText(c.text, 0, 5, boxW - 14);
         ctx.restore();
         continue;
       }
@@ -1397,7 +1397,7 @@ export class InkRenderer {
       ctx.lineWidth = 1;
       ctx.strokeRect(drawX - boxW / 2, drawY - 12, boxW, 24);
       ctx.fillStyle = color;
-      ctx.fillText(c.text, drawX, drawY + 5);
+      ctx.fillText(c.text, drawX, drawY + 5, boxW - 14);
       ctx.restore();
     }
     ctx.restore();

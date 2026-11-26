@@ -336,12 +336,14 @@ export function spawnVessel(
 }
 
 export function setAimPoint(state: GameState, worldX: number, worldY: number): void {
+  if (!Number.isFinite(worldX) || !Number.isFinite(worldY)) return;
   const dx = Math.max(24, worldX - WORLD.TOWER_X);
   const dy = worldY - WORLD.TOWER_Y;
   state.targetBeamAngle = clamp(Math.atan2(dy, dx), WORLD.MIN_BEAM_ANGLE, WORLD.MAX_BEAM_ANGLE);
 }
 
 export function nudgeAimAngle(state: GameState, deltaRad: number): void {
+  if (!Number.isFinite(deltaRad)) return;
   state.targetBeamAngle = clamp(
     state.targetBeamAngle + deltaRad,
     WORLD.MIN_BEAM_ANGLE,
@@ -614,7 +616,12 @@ export function fireCrossbow(state: GameState, clickX?: number, clickY?: number)
   }
 
   let target: Vessel | null = null;
-  if (typeof clickX === 'number' && typeof clickY === 'number') {
+  if (
+    typeof clickX === 'number' &&
+    typeof clickY === 'number' &&
+    Number.isFinite(clickX) &&
+    Number.isFinite(clickY)
+  ) {
     let bestDist = 128;
     for (const v of litVessels) {
       const d = Math.hypot(v.x - clickX, v.y - clickY);
@@ -830,14 +837,13 @@ function updateGuideMessage(state: GameState): void {
   const activeBoss = state.vessels.find((v) => v.alive && v.kind === 'boss');
   if (activeBoss) {
     if (activeBoss.bossChargeSec && activeBoss.bossChargeSec > 0) {
-      state.guideMessage =
-        '警急！黑漆楼船总帅正在重炮蓄力——立刻以铜镜照定齐射（F）或点烽火（E）截断蓄力！';
+      state.guideMessage = '总帅重炮蓄力！照定齐射（F）或点烽火（E）截断蓄力！';
       return;
     }
     state.guideMessage =
       activeBoss.bossPhase === 1
-        ? '黑漆楼船总帅压境（一阶段护甲板）！照定破甲齐射，连按两下 E 启「烽火连城」提速火力！'
-        : '总帅护甲已碎（二阶段赤金内核暴露）！紧盯赤红炮击预警线打断蓄力，一举斩灭总帅！';
+        ? '黑漆楼船总帅压境（一阶段）！照定破甲齐射，连按 E 启烽火连城！'
+        : '总帅甲板崩裂（二阶段赤金炉心）！打断红线蓄力，一举斩灭总帅！';
     return;
   }
 
@@ -920,6 +926,7 @@ function spawnEndlessWave(state: GameState): void {
 
 export function stepGame(state: GameState, dtRaw: number): void {
   if (state.phase !== 'playing') return;
+  if (!Number.isFinite(dtRaw) || dtRaw <= 0) return;
   const dt = clamp(dtRaw, 0, 0.1);
 
   if (state.hitStopSec > 0) {

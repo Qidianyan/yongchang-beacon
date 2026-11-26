@@ -631,4 +631,65 @@ describe('《永昌烽灯》核心守望引擎', () => {
     expect(endless.endlessWaveIndex).toBeGreaterThanOrEqual(6);
     expect(endless.sunkCount).toBe(endless.defeatedCount);
   });
+
+  it('V5 边界与异常：防双弩重复计杀、敌舰闯城不误计、Boss 关零击沉拒判胜、飘字去重与过期、非有限输入兜底', () => {
+    const s = createGameState(CAMPAIGN_STAGES[3]);
+    s.phase = 'playing';
+    s.oil = 100;
+
+    // 1) Non-finite / negative dt and NaN aim coordinates never poison state
+    const prevElapsed = s.elapsedSec;
+    const prevAngle = s.targetBeamAngle;
+    stepGame(s, Number.NaN);
+    stepGame(s, -0.5);
+    setAimPoint(s, Number.NaN, Number.POSITIVE_INFINITY);
+    expect(s.elapsedSec).toBe(prevElapsed);
+    expect(s.targetBeamAngle).toBe(prevAngle);
+    expect(Number.isFinite(s.beamAngle)).toBe(true);
+
+    // 2) Duplicate lethal bolts arriving on the same raider increment sunkCount strictly ONCE
+    const r = spawnVessel(s, 'raider', 'north');
+    r.x = 640;
+    r.y = WORLD.NORTH_GATE_Y;
+    setAimPoint(s, r.x, r.y);
+    stepSeconds(s, 0.2);
+    expect(fireCrossbow(s)).toBe(true);
+    s.crossbowCooldown = 0;
+    expect(fireCrossbow(s)).toBe(true); // 2 simultaneous salvos targeting the same 1-HP raider
+    stepSeconds(s, 0.7);
+    expect(r.alive).toBe(false);
+    expect(s.sunkCount).toBe(1);
+    expect(s.defeatedCount).toBe(1);
+
+    // 3) Hostile breaching an OPEN watergate damages fortress but MUST NOT increment sunkCount
+    const breach = spawnVessel(s, 'raider', 'north');
+    breach.x = WORLD.WALL_X;
+    breach.y = WORLD.NORTH_GATE_Y;
+    stepSeconds(s, 0.35);
+    expect(breach.alive).toBe(false);
+    expect(s.sunkCount).toBe(1);
+    expect(s.fortressHp).toBe(78);
+
+    // 4) Callout deduplication refreshes in place without doubling, and fades cleanly after CALLOUT_TTL_SEC
+    s.callouts = [];
+    toggleBeamMode(s, 'wide');
+    toggleBeamMode(s, 'wide');
+    expect(s.callouts.length).toBe(1);
+    expect(s.callouts[0].y).toBe(WORLD.CALLOUT_SLOT_Y[0]);
+    stepSeconds(s, CALLOUT_TTL_SEC + 0.15);
+    expect(s.callouts.length).toBe(0);
+
+    // 5) Stage 5 Boss-victory invariant: corrupted state with bossDefeated=true yet sunkCount=0 MUST NOT win
+    const s5 = createGameState(CAMPAIGN_STAGES[4]);
+    s5.phase = 'playing';
+    s5.savedCount = CAMPAIGN_STAGES[4].minSaved;
+    s5.nextSpawnIdx = CAMPAIGN_STAGES[4].spawns.length;
+    s5.elapsedSec = CAMPAIGN_STAGES[4].durationSec;
+    s5.bossDefeated = true;
+    s5.sunkCount = 0;
+    s5.defeatedCount = 0;
+    stepSeconds(s5, 0.15);
+    expect(s5.phase).toBe('defeat');
+    expect(s5.stars).toBe(0);
+  });
 });

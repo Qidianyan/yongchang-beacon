@@ -278,5 +278,5 @@ export const WORLD = {
   MIN_BEAM_ANGLE: -1.06,
   MAX_BEAM_ANGLE: 1.06,
   CALLOUT_LANE_X: 1116,
-  CALLOUT_SLOT_Y: [98, 134] as readonly [number, number],
+  CALLOUT_SLOT_Y: [106, 142] as readonly [number, number],
 } as const;
