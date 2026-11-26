@@ -1,6 +1,9 @@
--- 《永昌烽灯 · Beacon of Yongchang》 V2 Champion Edition
+-- 《永昌烽灯 · Beacon of Yongchang》 V4 Champion Edition
 -- Native LÖVE2D v11.5 (LuaJIT 2.1) edition for 2026 OSGJ Dora Open Source Community Award
 -- Theme: 「守 · 望」 (Watch & Guard) — Ming Black Lacquer x Vermilion Woodblock x Burnished Gold Leaf
+-- Features: Dynamic Fog-of-War, Beacon Armor-Break (+35% Crit / -15% Slow), Linked Beacon Arc,
+--           4 Hostile Archetypes (Scout / Fog Stealth / Fireship / Armored Barge), Iron-Chain Sluice Lock,
+--           Stage 5 Multi-Phase Flagship Boss (Telegraphed Cannon Interrupt + Triumph Stamp), Combo & 3-Star Rating
 -- Code License: GNU AGPL-3.0-or-later | Original Non-Code Assets: CC BY 4.0
 
 local WORLD_W = 1280
@@ -12,6 +15,8 @@ local NORTH_GATE_Y = 214
 local SOUTH_GATE_Y = 514
 local BEACON_N = { x = 118, y = 122 }
 local BEACON_S = { x = 118, y = 598 }
+local ARMOR_BREAK_DMG = 1.35
+local ARMOR_BREAK_SLOW = 0.85
 
 -- Ming Black Lacquer x Vermilion Woodblock x Burnished Gold-Leaf palette (strictly zero blue/cyan/purple)
 local C = {
@@ -54,10 +59,10 @@ local STAGES = {
   },
   {
     id = 2,
-    name = "Stage 2: Twin Reef Guidance (Shuang Jiao Yin Du)",
+    name = "Stage 2: Twin Reef & Fog Shadows (Shuang Jiao Yin Du)",
     duration = 84,
     minSaved = 5,
-    fogAlpha = 0.72,
+    fogAlpha = 0.74,
     hasTides = false,
     hasStorm = false,
     endless = false,
@@ -68,21 +73,22 @@ local STAGES = {
     },
     spawns = {
       { at = 2,  kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 8,  kind = "raider",   lane = "south", sm = 1.0 },
+      { at = 8,  kind = "stealth",  lane = "south", sm = 1.0 },
       { at = 15, kind = "fisher",   lane = "south", sm = 1.0 },
-      { at = 22, kind = "raider",   lane = "north", sm = 1.0 },
-      { at = 29, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 36, kind = "raider",   lane = "south", sm = 1.06 },
-      { at = 43, kind = "fisher",   lane = "south", sm = 1.0 },
-      { at = 50, kind = "raider",   lane = "north", sm = 1.08 },
-      { at = 57, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 64, kind = "fisher",   lane = "south", sm = 1.0 },
-      { at = 70, kind = "raider",   lane = "north", sm = 1.05 },
+      { at = 21, kind = "raider",   lane = "north", sm = 1.0 },
+      { at = 28, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 34, kind = "stealth",  lane = "south", sm = 1.04 },
+      { at = 41, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 47, kind = "raider",   lane = "north", sm = 1.08 },
+      { at = 53, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 59, kind = "stealth",  lane = "north", sm = 1.0 },
+      { at = 65, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 70, kind = "raider",   lane = "south", sm = 1.0 },
     },
   },
   {
     id = 3,
-    name = "Stage 3: Fog Decoys (Mi Wu Yi Bing)",
+    name = "Stage 3: Fog Decoys & Linked Beacons (Mi Wu Yi Bing)",
     duration = 92,
     minSaved = 5,
     fogAlpha = 0.82,
@@ -97,20 +103,21 @@ local STAGES = {
       { at = 2,  kind = "merchant", lane = "north", sm = 1.0 },
       { at = 9,  kind = "decoy",    lane = "south", sm = 1.0 },
       { at = 17, kind = "fisher",   lane = "south", sm = 1.0 },
-      { at = 24, kind = "raider",   lane = "north", sm = 1.0 },
+      { at = 23, kind = "stealth",  lane = "north", sm = 1.0 },
       { at = 31, kind = "decoy",    lane = "north", sm = 1.0 },
-      { at = 39, kind = "merchant", lane = "south", sm = 1.0 },
-      { at = 46, kind = "decoy",    lane = "south", sm = 1.05 },
-      { at = 53, kind = "raider",   lane = "north", sm = 1.08 },
-      { at = 60, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 67, kind = "decoy",    lane = "north", sm = 1.05 },
-      { at = 74, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 38, kind = "merchant", lane = "south", sm = 1.0 },
+      { at = 45, kind = "decoy",    lane = "south", sm = 1.05 },
+      { at = 52, kind = "stealth",  lane = "north", sm = 1.06 },
+      { at = 58, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 64, kind = "decoy",    lane = "north", sm = 1.05 },
+      { at = 70, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 75, kind = "raider",   lane = "south", sm = 1.1 },
       { at = 80, kind = "merchant", lane = "north", sm = 1.0 },
     },
   },
   {
     id = 4,
-    name = "Stage 4: Surge & Sluice (Chao Xi Duan Zha)",
+    name = "Stage 4: Iron-Chain Sluice & Fireships (Chao Xi Duan Zha)",
     duration = 98,
     minSaved = 6,
     fogAlpha = 0.80,
@@ -124,26 +131,27 @@ local STAGES = {
     },
     spawns = {
       { at = 2,  kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 8,  kind = "barge",    lane = "south", sm = 1.0 },
-      { at = 16, kind = "fisher",   lane = "south", sm = 1.0 },
-      { at = 23, kind = "decoy",    lane = "north", sm = 1.0 },
-      { at = 31, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 38, kind = "barge",    lane = "north", sm = 1.0 },
-      { at = 45, kind = "raider",   lane = "south", sm = 1.12 },
-      { at = 52, kind = "merchant", lane = "south", sm = 1.0 },
-      { at = 59, kind = "barge",    lane = "south", sm = 1.0 },
-      { at = 67, kind = "fisher",   lane = "north", sm = 1.0 },
-      { at = 74, kind = "raider",   lane = "north", sm = 1.12 },
-      { at = 80, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 85, kind = "merchant", lane = "south", sm = 1.0 },
+      { at = 8,  kind = "fireship", lane = "south", sm = 1.0 },
+      { at = 15, kind = "barge",    lane = "north", sm = 1.0 },
+      { at = 22, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 29, kind = "fireship", lane = "north", sm = 1.0 },
+      { at = 36, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 43, kind = "stealth",  lane = "south", sm = 1.0 },
+      { at = 50, kind = "merchant", lane = "south", sm = 1.0 },
+      { at = 57, kind = "fireship", lane = "south", sm = 1.05 },
+      { at = 63, kind = "barge",    lane = "south", sm = 1.0 },
+      { at = 70, kind = "fisher",   lane = "north", sm = 1.0 },
+      { at = 76, kind = "raider",   lane = "north", sm = 1.12 },
+      { at = 82, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 86, kind = "merchant", lane = "south", sm = 1.0 },
     },
   },
   {
     id = 5,
-    name = "Stage 5: Typhoon Watch (Ju Ye Shou Wang)",
-    duration = 108,
+    name = "Stage 5: Typhoon Watch & Black Lacquer Flagship Boss",
+    duration = 112,
     minSaved = 7,
-    fogAlpha = 0.88,
+    fogAlpha = 0.86,
     hasTides = true,
     hasStorm = true,
     endless = false,
@@ -154,20 +162,21 @@ local STAGES = {
     },
     spawns = {
       { at = 2,  kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 7,  kind = "raider",   lane = "south", sm = 1.1 },
-      { at = 14, kind = "decoy",    lane = "north", sm = 1.0 },
-      { at = 20, kind = "fisher",   lane = "south", sm = 1.0 },
-      { at = 27, kind = "barge",    lane = "south", sm = 1.0 },
-      { at = 34, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 41, kind = "decoy",    lane = "south", sm = 1.08 },
-      { at = 48, kind = "raider",   lane = "north", sm = 1.14 },
-      { at = 55, kind = "merchant", lane = "south", sm = 1.0 },
-      { at = 62, kind = "barge",    lane = "north", sm = 1.0 },
-      { at = 69, kind = "fisher",   lane = "north", sm = 1.0 },
-      { at = 76, kind = "raider",   lane = "south", sm = 1.14 },
-      { at = 83, kind = "merchant", lane = "south", sm = 1.0 },
-      { at = 90, kind = "merchant", lane = "north", sm = 1.0 },
-      { at = 95, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 6,  kind = "raider",   lane = "south", sm = 1.08 },
+      { at = 12, kind = "stealth",  lane = "north", sm = 1.0 },
+      { at = 18, kind = "fisher",   lane = "south", sm = 1.0 },
+      { at = 24, kind = "fireship", lane = "south", sm = 1.0 },
+      { at = 30, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 36, kind = "decoy",    lane = "south", sm = 1.0 },
+      { at = 40, kind = "boss",     lane = "north", sm = 1.0 },
+      { at = 48, kind = "merchant", lane = "south", sm = 1.0 },
+      { at = 56, kind = "fireship", lane = "north", sm = 1.0 },
+      { at = 63, kind = "fisher",   lane = "north", sm = 1.0 },
+      { at = 70, kind = "stealth",  lane = "south", sm = 1.0 },
+      { at = 77, kind = "merchant", lane = "south", sm = 1.0 },
+      { at = 84, kind = "barge",    lane = "north", sm = 1.0 },
+      { at = 91, kind = "merchant", lane = "north", sm = 1.0 },
+      { at = 96, kind = "fisher",   lane = "south", sm = 1.0 },
     },
   },
   {
@@ -192,13 +201,19 @@ local game = {}
 local sfx = {}
 local art = {}
 local fonts = {}
+local stageStars = {}
 local muted = false
 local clockSec = 0
+local drumTimer = 0
 
 local function clamp(v, lo, hi)
   if v < lo then return lo end
   if v > hi then return hi end
   return v
+end
+
+local function roundHp(v)
+  return math.floor(v * 100 + 0.5) / 100
 end
 
 local function isFriendly(kind)
@@ -224,6 +239,8 @@ local function buildTone(freqStart, freqEnd, dur, amp, waveType)
     local sample = 0
     if waveType == "bell" then
       sample = (math.sin(phase) + 0.45 * math.sin(phase * 2.02) + 0.25 * math.sin(phase * 2.76)) * 0.55
+    elseif waveType == "drum" then
+      sample = math.sin(phase) * 0.85 + (math.random() * 2 - 1) * 0.18 * (1 - t)
     elseif waveType == "noise" then
       sample = (math.random() * 2 - 1) * 0.65
     else
@@ -243,8 +260,36 @@ local function playSfx(name)
   end
 end
 
-local function addNotice(text, tone)
-  table.insert(game.notices, { text = text, tone = tone or C.ivory, ttl = 2.0 })
+local function triggerShake(dur, dx, dy)
+  game.shake = math.max(game.shake, dur)
+  game.shakeDirX = dx or 0
+  game.shakeDirY = dy or 0
+end
+
+local function bumpCombo(basePts)
+  game.comboCount = game.comboCount + 1
+  if game.comboCount > game.maxCombo then game.maxCombo = game.comboCount end
+  game.comboTimer = 9.0
+  game.comboMult = math.min(3.0, 1.0 + math.floor(game.comboCount / 2) * 0.25)
+  game.score = game.score + math.floor(basePts * game.comboMult + 0.5)
+end
+
+local function resetCombo()
+  game.comboCount = 0
+  game.comboTimer = 0
+  game.comboMult = 1.0
+end
+
+local function addNotice(text, tone, stamp, x, y)
+  table.insert(game.notices, {
+    text = text,
+    tone = tone or C.ivory,
+    ttl = stamp and 1.55 or 2.0,
+    maxTtl = stamp and 1.55 or 2.0,
+    stamp = stamp or false,
+    x = x or (WORLD_W * 0.52),
+    y = y or (110 + (#game.notices % 4) * 24),
+  })
 end
 
 local function addParticles(x, y, count, tone)
@@ -301,11 +346,16 @@ local function startStage(stageIdx)
     beamMode = "narrow",
     gates = { north = true, south = true },
     gateShutter = { north = 0, south = 0 },
+    gateChainLock = { north = 0, south = 0 },
+    gateChainCd = { north = 0, south = 0 },
     arrows = 6,
     maxArrows = 6,
     arrowRegen = 0,
     crossbowCd = 0,
     beaconActive = 0,
+    northBeaconSec = 0,
+    southBeaconSec = 0,
+    beaconLinkSec = 0,
     beaconCd = 0,
     beaconWaveR = 0,
     beaconWaveOn = false,
@@ -315,13 +365,24 @@ local function startStage(stageIdx)
     tideLane = stage.hasTides and "north" or "calm",
     tideTimer = 16,
     score = 0,
+    comboCount = 0,
+    maxCombo = 0,
+    comboTimer = 0,
+    comboMult = 1.0,
+    stars = 0,
     saved = 0,
     defeated = 0,
+    friendlyLost = 0,
+    bossSpawned = false,
+    bossDefeated = false,
+    triumphStamp = 0,
     nextSpawn = 1,
     endlessWave = 0,
     nextEndlessAt = 2.0,
     nextId = 1,
     shake = 0,
+    shakeDirX = 0,
+    shakeDirY = 0,
     hitStop = 0,
     vessels = {},
     bolts = {},
@@ -332,78 +393,174 @@ local function startStage(stageIdx)
 end
 
 local function spawnVessel(kind, lane, sm)
-  local speeds = { merchant = 58, fisher = 68, raider = 84, decoy = 65, barge = 52 }
-  local hps = { merchant = 1, fisher = 1, raider = 1, decoy = 1, barge = 2 }
-  local yBase = lane == "north" and NORTH_GATE_Y or SOUTH_GATE_Y
+  local speeds = { merchant = 58, fisher = 68, raider = 86, decoy = 65, barge = 52, stealth = 70, fireship = 96, boss = 36 }
+  local hps = { merchant = 1, fisher = 1, raider = 1, decoy = 1, barge = 2.35, stealth = 1.35, fireship = 1.35, boss = 5.4 }
+  local yBase = (kind == "boss") and TOWER_Y or (lane == "north" and NORTH_GATE_Y or SOUTH_GATE_Y)
   game.nextId = game.nextId + 1
-  table.insert(game.vessels, {
+  local v = {
     id = game.nextId,
     kind = kind,
     lane = lane,
-    x = WORLD_W + 34,
+    x = (kind == "boss") and (WORLD_W + 58) or (WORLD_W + 34),
     y = yBase,
     heading = 0,
     baseSpeed = (speeds[kind] or 65) * (sm or 1),
     hp = hps[kind] or 1,
     maxHp = hps[kind] or 1,
     disguised = (kind == "decoy"),
-    revealed = false,
+    stealthed = (kind == "stealth"),
+    unlitSec = 0,
+    armorBreak = 0,
+    revealed = (kind == "boss"),
     litNow = false,
     scrutiny = 0,
     bellHold = 0,
     stalled = false,
     ramCd = 1.4,
     hitFlash = 0,
+    wake = {},
     alive = true,
-  })
+  }
+  if kind == "boss" then
+    v.bossPhase = 1
+    v.bossArmorHp = 4.05
+    v.bossMaxArmorHp = 4.05
+    v.bossCharge = 0
+    v.bossChargeDur = 3.6
+    v.bossAttackCd = 5.2
+    v.bossStun = 0
+    game.bossSpawned = true
+    playSfx("boss")
+    triggerShake(0.32, -1, 0)
+    addNotice("BLACK LACQUER FLAGSHIP BOSS!", C.vermilionG, true, WORLD_W * 0.55, 138)
+  elseif kind == "fireship" then
+    playSfx("drum")
+    addNotice("FIRESHIP INCOMING!", C.vermilionG, true, WORLD_W - 210, yBase - 24)
+  end
+  table.insert(game.vessels, v)
 end
 
 local function unmaskDecoy(v)
   if not v.disguised then return end
   v.disguised = false
   v.revealed = true
+  v.armorBreak = math.max(v.armorBreak, 1.8)
   v.baseSpeed = math.max(v.baseSpeed, 78)
-  game.score = game.score + 65
+  bumpCombo(65)
   playSfx("bell")
   addParticles(v.x, v.y, 12, C.vermilionG)
-  addNotice("Decoy Unmasked!", C.vermilionG)
+  addNotice("DECOY UNMASKED!", C.vermilionG, true, v.x, v.y - 26)
+end
+
+local function interruptBossCharge(boss)
+  if not boss.bossCharge or boss.bossCharge <= 0 then return end
+  boss.bossCharge = 0
+  boss.bossStun = 2.4
+  boss.bossAttackCd = (boss.bossPhase == 2) and 7.6 or 9.6
+  boss.hitFlash = 0.35
+  game.oil = math.min(100, game.oil + 10)
+  bumpCombo(300)
+  game.hitStop = math.max(game.hitStop, 0.08)
+  triggerShake(0.26, 1, -0.3)
+  playSfx("bell")
+  addParticles(boss.x - 18, boss.y, 24, C.giltBright)
+  addNotice("CHARGE INTERRUPTED!", C.giltBright, true, boss.x, boss.y - 48)
 end
 
 local function toggleGate(lane)
   game.gates[lane] = not game.gates[lane]
   playSfx("gate")
-  game.shake = math.max(game.shake, 0.1)
+  triggerShake(0.1, game.gates[lane] and 0 or -0.6, 0.3)
   local gy = lane == "north" and NORTH_GATE_Y or SOUTH_GATE_Y
   addParticles(WALL_X + 6, gy, 12, C.ivory)
-  local label = lane == "north" and "North Watergate" or "South Watergate"
-  addNotice(label .. ": " .. (game.gates[lane] and "OPEN" or "CLOSED"),
-    game.gates[lane] and C.malachiteG or C.vermilionG)
+  if (not game.gates[lane]) and game.gateChainCd[lane] <= 0 then
+    game.gateChainLock[lane] = 3.8
+    game.gateChainCd[lane] = 5.5
+    addParticles(WALL_X + 12, gy, 10, C.giltBright)
+    addNotice("IRON CHAIN LOCK!", C.vermilionG, true, WALL_X + 95, gy - 20)
+  else
+    if game.gates[lane] then game.gateChainLock[lane] = 0 end
+    local label = lane == "north" and "North Watergate" or "South Watergate"
+    addNotice(label .. ": " .. (game.gates[lane] and "OPEN" or "CLOSED"),
+      game.gates[lane] and C.malachiteG or C.vermilionG)
+  end
 end
 
-local function triggerBeacon()
+local function triggerBeacon(which)
+  local nLit = game.northBeaconSec > 0
+  local sLit = game.southBeaconSec > 0
+  if nLit and sLit then
+    addNotice("Linked Beacons already roaring!", C.giltBright)
+    return
+  end
+
+  -- Second adjacent beacon triggers Linked Beacon Arc synergy!
+  if nLit or sLit then
+    local target = which or (nLit and "south" or "north")
+    if (target == "north" and nLit) or (target == "south" and sLit) then
+      addNotice("Ignite the opposite beacon to link!", C.giltBright)
+      return
+    end
+    if game.oil < 14 then
+      addNotice("Need 14 Oil to Link Beacons", C.vermilionG)
+      return
+    end
+    game.oil = game.oil - 14
+    game.northBeaconSec = math.max(game.northBeaconSec, 7.2)
+    game.southBeaconSec = math.max(game.southBeaconSec, 7.2)
+    game.beaconActive = math.max(game.beaconActive, 7.2)
+    game.beaconLinkSec = 7.5
+    game.beaconCd = math.max(game.beaconCd, 11.5)
+    game.beaconWaveOn = true
+    game.beaconWaveR = 34
+    triggerShake(0.24, 0, -1)
+    playSfx("beacon")
+    addParticles(BEACON_N.x, BEACON_N.y, 22, C.giltBright)
+    addParticles(BEACON_S.x, BEACON_S.y, 22, C.vermilionG)
+    addNotice("LINKED BEACONS! FIRE RATE UP!", C.giltBright, true, WORLD_W * 0.48, 132)
+    for _, v in ipairs(game.vessels) do
+      if v.alive then
+        v.revealed = true
+        v.litNow = true
+        v.stealthed = false
+        v.unlitSec = 0
+        if not isFriendly(v.kind) then v.armorBreak = math.max(v.armorBreak, 3.0) end
+        if v.disguised then unmaskDecoy(v) end
+        if v.kind == "boss" and v.bossCharge and v.bossCharge > 0 then interruptBossCharge(v) end
+      end
+    end
+    return
+  end
+
   if game.beaconCd > 0 then
     addNotice("Beacon Relay cooling...", C.mist)
     return
   end
-  if game.oil < 22 then
-    addNotice("Not enough Lamp Oil (need 22)", C.vermilionG)
+  if game.oil < 18 then
+    addNotice("Not enough Lamp Oil (need 18)", C.vermilionG)
     return
   end
-  game.oil = game.oil - 22
-  game.beaconActive = 6.2
-  game.beaconCd = 11.5
+  local chosen = which or "north"
+  game.oil = game.oil - 18
+  if chosen == "north" then game.northBeaconSec = 6.8 else game.southBeaconSec = 6.8 end
+  game.beaconActive = 6.8
+  game.beaconCd = 10.5
   game.beaconWaveOn = true
   game.beaconWaveR = 28
-  game.shake = math.max(game.shake, 0.2)
+  triggerShake(0.2, 0.4, -0.6)
   playSfx("beacon")
-  addParticles(BEACON_N.x, BEACON_N.y, 18, C.vermilionG)
-  addParticles(BEACON_S.x, BEACON_S.y, 18, C.giltBright)
-  addNotice("Ro-Shan Beacon Ignited! Bay Revealed", C.giltBright)
+  local pos = (chosen == "north") and BEACON_N or BEACON_S
+  addParticles(pos.x, pos.y, 20, C.vermilionG)
+  addNotice("Beacon Lit! Press [E] again to LINK!", C.giltBright)
   for _, v in ipairs(game.vessels) do
     if v.alive then
       v.revealed = true
       v.litNow = true
+      v.stealthed = false
+      v.unlitSec = 0
+      if not isFriendly(v.kind) then v.armorBreak = math.max(v.armorBreak, 2.2) end
       if v.disguised then unmaskDecoy(v) end
+      if v.kind == "boss" and v.bossCharge and v.bossCharge > 0 then interruptBossCharge(v) end
     end
   end
 end
@@ -426,6 +583,12 @@ local function triggerBell()
         v.bellHold = math.max(v.bellHold, 2.3)
         local d = math.sqrt((v.x - TOWER_X) ^ 2 + (v.y - TOWER_Y) ^ 2)
         if v.disguised and d <= 820 then unmaskDecoy(v) end
+        if v.stealthed and d <= 640 then
+          v.stealthed = false
+          v.revealed = true
+          v.unlitSec = 0
+          addNotice("FOG SHADOW REVEALED!", C.giltBright, true, v.x, v.y - 24)
+        end
       end
     end
   end
@@ -438,9 +601,9 @@ local function triggerCrossbow(clickX, clickY)
   end
   local target = nil
   if clickX and clickY then
-    local bestD = 110
+    local bestD = 128
     for _, v in ipairs(game.vessels) do
-      if v.alive and v.litNow and v.revealed then
+      if v.alive and v.litNow and v.revealed and (not v.stealthed) then
         local d = math.sqrt((v.x - clickX) ^ 2 + (v.y - clickY) ^ 2)
         if d < bestD then
           bestD = d
@@ -450,24 +613,28 @@ local function triggerCrossbow(clickX, clickY)
     end
   end
   if not target then
-    local bestX = 99999
+    local bestScore = 99999
     for _, v in ipairs(game.vessels) do
-      if v.alive and v.litNow and v.revealed and (not isFriendly(v.kind)) and (not v.disguised) then
-        if v.x < bestX then
-          bestX = v.x
+      if v.alive and v.litNow and v.revealed and (not v.stealthed) and (not isFriendly(v.kind)) and (not v.disguised) then
+        local urgency = v.x
+        if v.kind == "boss" and v.bossCharge and v.bossCharge > 0 then urgency = urgency - 1000 end
+        if v.kind == "fireship" then urgency = urgency - 240 end
+        if urgency < bestScore then
+          bestScore = urgency
           target = v
         end
       end
     end
   end
   if not target then
-    addNotice("Illuminate a hostile vessel before firing!", C.giltBright)
+    addNotice("Illuminate & reveal a hostile vessel before firing!", C.giltBright)
     return
   end
   game.arrows = game.arrows - 1
-  game.crossbowCd = 1.05
+  game.crossbowCd = (game.beaconLinkSec > 0) and 0.62 or 1.05
   playSfx("crossbow")
-  local offsets = { { dy = 0, spd = 3.25, dmg = true }, { dy = -12, spd = 3.0, dmg = false }, { dy = 12, spd = 2.9, dmg = false } }
+  local critPow = (target.armorBreak > 0 or target.litNow or game.beaconActive > 0)
+  local offsets = { { dy = 0, spd = 3.35, dmg = true }, { dy = -12, spd = 3.1, dmg = false }, { dy = 12, spd = 3.0, dmg = false } }
   for _, s in ipairs(offsets) do
     table.insert(game.bolts, {
       sx = WALL_X + 6,
@@ -478,41 +645,99 @@ local function triggerCrossbow(clickX, clickY)
       progress = 0,
       speed = s.spd,
       dealsDamage = s.dmg,
+      critPowered = critPow,
     })
   end
 end
 
-local function applyBoltHit(v)
+local function applyBoltHit(v, critPow)
   if not v.alive then return end
-  v.hitFlash = 0.22
+  v.hitFlash = 0.24
   if isFriendly(v.kind) then
     v.alive = false
+    game.friendlyLost = game.friendlyLost + 1
     game.fortressHp = math.max(0, game.fortressHp - 12)
-    game.shake = 0.24
-    game.hitStop = 0.05
+    resetCombo()
+    triggerShake(0.26, -0.7, 0.5)
+    game.hitStop = 0.055
     playSfx("hit")
     addParticles(v.x, v.y, 16, C.ivory)
     addNotice("Friendly ship struck! Fortress -12", C.vermilionG)
     return
   end
   if v.disguised then unmaskDecoy(v) end
-  v.hp = v.hp - 1
+  local isCrit = critPow or v.armorBreak > 0 or v.litNow or game.beaconActive > 0
+  local dmg = isCrit and ARMOR_BREAK_DMG or 1.0
+
+  if v.kind == "boss" then
+    local extra = 0
+    if v.bossCharge and v.bossCharge > 0 and isCrit then
+      interruptBossCharge(v)
+      extra = 0.5
+    end
+    local total = roundHp(dmg + extra)
+    if v.bossPhase == 1 and (v.bossArmorHp or 0) > 0 then
+      v.bossArmorHp = math.max(0, roundHp(v.bossArmorHp - total))
+      addParticles(v.x - 16, v.y, 16, C.giltBright)
+      if v.bossArmorHp <= 0 then
+        v.bossPhase = 2
+        game.hitStop = 0.095
+        triggerShake(0.36, 1, -0.4)
+        playSfx("boss")
+        addParticles(v.x, v.y, 32, C.vermilionG)
+        addNotice("ARMOR SHATTERED! PHASE 2!", C.vermilionG, true, v.x, v.y - 46)
+      else
+        game.hitStop = 0.045
+        triggerShake(0.16, 0.8, 0)
+        playSfx("hit")
+        addNotice("ARMOR BREAK +35%!", C.giltBright, true, v.x, v.y - 36)
+      end
+      return
+    end
+    v.hp = math.max(0, roundHp(v.hp - total))
+    if v.hp <= 0 then
+      v.alive = false
+      game.defeated = game.defeated + 1
+      game.bossDefeated = true
+      game.triumphStamp = 3.6
+      game.oil = math.min(100, game.oil + 25)
+      bumpCombo(1200)
+      game.hitStop = 0.12
+      triggerShake(0.46, 1, 0)
+      playSfx("boss")
+      addParticles(v.x, v.y, 40, C.vermilionG)
+      addParticles(v.x, v.y, 30, C.giltBright)
+      addNotice("FLAGSHIP BOSS SUNK!", C.vermilionG, true, v.x, v.y - 34)
+    else
+      game.hitStop = 0.05
+      triggerShake(0.18, 0.9, 0)
+      playSfx("hit")
+      addParticles(v.x, v.y, 18, C.vermilionG)
+      addNotice("ARMOR BREAK CRIT!", C.vermilionG, true, v.x, v.y - 34)
+    end
+    return
+  end
+
+  v.hp = roundHp(v.hp - dmg)
   if v.hp <= 0 then
     v.alive = false
     game.defeated = game.defeated + 1
-    game.score = game.score + (v.kind == "barge" and 220 or 130)
-    game.shake = 0.22
-    game.hitStop = 0.05
+    local pts = (v.kind == "barge" and 240) or (v.kind == "fireship" and 210) or (v.kind == "stealth" and 190) or 130
+    local oilGain = (v.kind == "barge" and 9) or ((v.kind == "stealth" or v.kind == "fireship") and 7) or 5
+    game.oil = math.min(100, game.oil + oilGain)
+    bumpCombo(pts)
+    triggerShake(0.22, 0.9, 0)
+    game.hitStop = 0.055
     playSfx("sunk")
     addParticles(v.x, v.y, 20, C.vermilionG)
     addParticles(v.x, v.y, 12, C.giltBright)
-    addNotice("Raider Sunk!", C.vermilionG)
+    addNotice(isCrit and "ARMOR BREAK! SUNK!" or "Raider Sunk!", C.vermilionG, isCrit, v.x, v.y - 24)
   else
-    game.shake = 0.14
-    game.hitStop = 0.03
+    triggerShake(0.14, 0.65, 0)
+    game.hitStop = 0.035
     playSfx("hit")
     addParticles(v.x, v.y, 12, C.giltBright)
-    addNotice("Barge Armor Cracked! Fire again", C.giltBright)
+    addNotice("ARMOR CRACKED!", C.giltBright, isCrit, v.x, v.y - 22)
   end
 end
 
@@ -532,10 +757,12 @@ function love.load()
   sfx.gate = buildTone(125, 55, 0.26, 0.35, "sine")
   sfx.crossbow = buildTone(360, 120, 0.14, 0.30, "sine")
   sfx.bell = buildTone(420, 415, 0.95, 0.32, "bell")
-  sfx.beacon = buildTone(135, 48, 0.45, 0.45, "sine")
+  sfx.beacon = buildTone(135, 48, 0.45, 0.45, "drum")
   sfx.saved = buildTone(440, 587, 0.40, 0.25, "sine")
   sfx.sunk = buildTone(180, 62, 0.32, 0.32, "noise")
   sfx.hit = buildTone(110, 72, 0.36, 0.35, "sine")
+  sfx.drum = buildTone(118, 44, 0.28, 0.32, "drum")
+  sfx.boss = buildTone(84, 48, 1.15, 0.42, "bell")
 
   startStage(1)
   game.phase = "title"
@@ -572,9 +799,12 @@ function love.update(dt)
   end
 
   game.beamAngle = game.beamAngle + (game.targetAngle - game.beamAngle) * math.min(1, dt * 11)
+  local linkRec = (game.beaconLinkSec > 0) and 2.2 or 1.0
   for _, lane in ipairs({ "north", "south" }) do
     local target = game.gates[lane] and 0 or 1
     game.gateShutter[lane] = game.gateShutter[lane] + (target - game.gateShutter[lane]) * math.min(1, dt * 10)
+    game.gateChainLock[lane] = math.max(0, game.gateChainLock[lane] - dt)
+    game.gateChainCd[lane] = math.max(0, game.gateChainCd[lane] - dt * linkRec)
   end
 
   game.elapsed = game.elapsed + dt
@@ -585,13 +815,22 @@ function love.update(dt)
   end
 
   game.crossbowCd = math.max(0, game.crossbowCd - dt)
-  game.beaconActive = math.max(0, game.beaconActive - dt)
+  game.northBeaconSec = math.max(0, game.northBeaconSec - dt)
+  game.southBeaconSec = math.max(0, game.southBeaconSec - dt)
+  game.beaconActive = math.max(0, math.max(game.beaconActive - dt, game.northBeaconSec, game.southBeaconSec))
+  game.beaconLinkSec = math.max(0, game.beaconLinkSec - dt)
   game.beaconCd = math.max(0, game.beaconCd - dt)
-  game.bellCd = math.max(0, game.bellCd - dt)
+  game.bellCd = math.max(0, game.bellCd - dt * linkRec)
   game.shake = math.max(0, game.shake - dt)
+  game.triumphStamp = math.max(0, game.triumphStamp - dt)
+
+  if game.comboCount > 0 then
+    game.comboTimer = math.max(0, game.comboTimer - dt)
+    if game.comboTimer <= 0 then resetCombo() end
+  end
 
   if game.arrows < game.maxArrows then
-    game.arrowRegen = game.arrowRegen + dt
+    game.arrowRegen = game.arrowRegen + dt * ((game.beaconLinkSec > 0) and 2.0 or 1.0)
     if game.arrowRegen >= 3.2 then
       game.arrowRegen = game.arrowRegen - 3.2
       game.arrows = game.arrows + 1
@@ -623,13 +862,16 @@ function love.update(dt)
     if game.elapsed >= game.nextEndlessAt then
       game.endlessWave = game.endlessWave + 1
       local lane = (game.endlessWave % 2 == 0) and "north" or "south"
-      local roll = game.endlessWave % 7
+      local roll = game.endlessWave % 9
       local kind = "raider"
-      if roll == 1 or roll == 4 then kind = "merchant"
-      elseif roll == 3 and game.endlessWave >= 4 then kind = "decoy"
-      elseif roll == 6 and game.endlessWave >= 6 then kind = "barge" end
-      spawnVessel(kind, lane, math.min(1.45, 0.96 + game.endlessWave * 0.025))
-      game.nextEndlessAt = game.elapsed + math.max(3.2, 6.2 - game.endlessWave * 0.14)
+      if game.endlessWave % 16 == 0 then kind = "boss"
+      elseif roll == 1 or roll == 5 then kind = "merchant"
+      elseif roll == 3 and game.endlessWave >= 3 then kind = "stealth"
+      elseif roll == 4 and game.endlessWave >= 5 then kind = "decoy"
+      elseif roll == 7 and game.endlessWave >= 4 then kind = "fireship"
+      elseif roll == 8 and game.endlessWave >= 7 then kind = "barge" end
+      spawnVessel(kind, lane, math.min(1.45, 0.96 + game.endlessWave * 0.024))
+      game.nextEndlessAt = game.elapsed + math.max(3.1, 6.2 - game.endlessWave * 0.13)
     end
   else
     while game.nextSpawn <= #game.stage.spawns and game.elapsed >= game.stage.spawns[game.nextSpawn].at do
@@ -639,92 +881,184 @@ function love.update(dt)
     end
   end
 
+  -- Urgent war-drum pulse when Boss or Fireship is active
+  local hasBoss, hasFire = false, false
+  for _, v in ipairs(game.vessels) do
+    if v.alive and v.kind == "boss" then hasBoss = true end
+    if v.alive and v.kind == "fireship" then hasFire = true end
+  end
+  if hasBoss or hasFire then
+    drumTimer = drumTimer - dt
+    if drumTimer <= 0 then
+      playSfx("drum")
+      drumTimer = hasBoss and 0.42 or 0.65
+    end
+  end
+
   local aliveList = {}
   for _, v in ipairs(game.vessels) do
     if v.alive then
       v.bellHold = math.max(0, v.bellHold - dt)
       v.hitFlash = math.max(0, v.hitFlash - dt)
+      v.armorBreak = math.max(0, v.armorBreak - dt)
       v.litNow = isPointInBeam(v.x, v.y)
+
       if v.litNow then
+        v.unlitSec = 0
         v.revealed = true
+        if v.stealthed then
+          v.stealthed = false
+          addParticles(v.x, v.y, 10, C.giltBright)
+          addNotice("REVEALED! ARMOR BREAK!", C.giltBright, true, v.x, v.y - 26)
+        end
         if v.disguised then
           v.scrutiny = v.scrutiny + dt
           if v.scrutiny >= 1.05 then unmaskDecoy(v) end
         end
-      end
-
-      local targetY = v.lane == "north" and NORTH_GATE_Y or SOUTH_GATE_Y
-      local gateOpen = game.gates[v.lane]
-      local tideMul = (game.stage.hasTides and game.tideLane == v.lane) and 1.32 or 1.0
-      local speed = v.baseSpeed * tideMul
-      if not isFriendly(v.kind) and v.bellHold > 0 then speed = speed * 0.42 end
-
-      local steerY = (targetY - v.y) * 0.65
-      for _, rf in ipairs(game.stage.reefs) do
-        local dx, dy = v.x - rf.x, v.y - rf.y
-        local d = math.sqrt(dx * dx + dy * dy)
-        if d < rf.r + 54 and v.x > rf.x - 16 then
-          if isFriendly(v.kind) then
-            if v.litNow or game.beaconActive > 0 or v.bellHold > 0 then
-              steerY = steerY + (dy >= 0 and 140 or -140)
-            elseif d < rf.r + 13 then
-              v.alive = false
-              game.fortressHp = math.max(0, game.fortressHp - 10)
-              playSfx("hit")
-              addNotice("Friendly struck unlit reef! -10", C.vermilionG)
-            end
-          elseif d < rf.r + 46 then
-            steerY = steerY + (dy >= 0 and 95 or -95)
-          end
+        if (not isFriendly(v.kind)) and (not v.disguised) then
+          v.armorBreak = math.max(v.armorBreak, 1.15)
+        end
+      elseif v.kind == "stealth" then
+        v.unlitSec = v.unlitSec + dt
+        if v.unlitSec >= 1.2 then
+          v.stealthed = true
+          v.revealed = false
         end
       end
 
-      if v.alive then
-        local holdBell = isFriendly(v.kind) and v.bellHold > 0 and (not gateOpen or v.x < 395)
-        if holdBell and v.x <= 385 then
-          v.stalled = false
-        elseif v.x <= WALL_X + 26 and not gateOpen then
-          v.x = WALL_X + 26
-          v.stalled = true
-          v.ramCd = v.ramCd - dt
-          if v.ramCd <= 0 then
-            if not isFriendly(v.kind) then
-              local dmg = v.kind == "barge" and 9 or 5
-              v.ramCd = 2.5
-              game.fortressHp = math.max(0, game.fortressHp - dmg)
-              game.shake = 0.14
-              playSfx("hit")
-              addNotice("Raider ramming closed gate! -" .. dmg, C.vermilionG)
-            else
-              v.ramCd = 3.2
-              addNotice("Merchant waiting outside closed gate!", C.giltBright)
+      if v.kind == "boss" then
+        local slow = (v.armorBreak > 0) and ARMOR_BREAK_SLOW or 1.0
+        local siegeX = (v.bossPhase == 2) and 785 or 845
+        v.bossStun = math.max(0, (v.bossStun or 0) - dt)
+        if v.x > siegeX then v.x = v.x - v.baseSpeed * slow * dt end
+        local desiredY = TOWER_Y + math.sin(game.elapsed * ((v.bossPhase == 2) and 0.62 or 0.42)) * ((v.bossPhase == 2) and 155 or 120)
+        local vy = clamp((desiredY - v.y) * 1.15, -56, 56) * slow * ((v.bossStun > 0) and 0.25 or 1.0)
+        v.y = clamp(v.y + vy * dt, 160, WORLD_H - 160)
+        if v.bossStun <= 0 and v.x <= 930 then
+          if (v.bossCharge or 0) > 0 then
+            v.bossCharge = v.bossCharge + dt
+            if v.bossCharge >= (v.bossChargeDur or 3.6) then
+              v.bossCharge = 0
+              v.bossAttackCd = (v.bossPhase == 2) and 7.8 or 10.2
+              game.fortressHp = math.max(0, game.fortressHp - 22)
+              resetCombo()
+              triggerShake(0.38, -1, 0)
+              playSfx("boss")
+              addParticles(WALL_X + 14, TOWER_Y, 26, C.vermilionG)
+              addNotice("FLAGSHIP CANNON HIT -22!", C.vermilionG, true, WALL_X + 120, TOWER_Y - 30)
             end
-          end
-        else
-          v.stalled = false
-          local vy = clamp(steerY, -78, 78)
-          v.x = v.x - speed * dt
-          v.y = clamp(v.y + vy * dt, 98, WORLD_H - 98)
-          local wantH = clamp(math.atan2(-vy, math.max(18, speed)), -0.42, 0.42)
-          v.heading = v.heading + (wantH - v.heading) * math.min(1, dt * 6.5)
-        end
-
-        if v.x <= WALL_X - 8 and gateOpen then
-          v.alive = false
-          if isFriendly(v.kind) then
-            game.saved = game.saved + 1
-            game.oil = math.min(100, game.oil + 16)
-            game.score = game.score + 150
-            playSfx("saved")
-            addParticles(WALL_X - 10, v.y, 12, C.malachiteG)
-            addNotice("Merchant Safe in Harbor! +16 Oil", C.malachiteG)
           else
-            local dmg = v.kind == "barge" and 30 or 22
-            game.fortressHp = math.max(0, game.fortressHp - dmg)
-            game.shake = 0.3
-            playSfx("hit")
-            addParticles(WALL_X - 6, v.y, 16, C.vermilionG)
-            addNotice("Raider Breached Watergate! -" .. dmg, C.vermilionG)
+            v.bossAttackCd = math.max(0, (v.bossAttackCd or 6) - dt)
+            if v.bossAttackCd <= 0 then
+              v.bossChargeDur = (v.bossPhase == 2) and 3.2 or 3.7
+              v.bossCharge = 0.01
+              playSfx("bell")
+              addNotice("BOSS CHARGING! SHOOT OR BEACON!", C.vermilionG, true, v.x, v.y - 50)
+            end
+          end
+        end
+      else
+        local targetY = v.lane == "north" and NORTH_GATE_Y or SOUTH_GATE_Y
+        local gateOpen = game.gates[v.lane]
+        local tideMul = (game.stage.hasTides and game.tideLane == v.lane) and 1.32 or 1.0
+        local abSlow = ((not isFriendly(v.kind)) and v.armorBreak > 0) and ARMOR_BREAK_SLOW or 1.0
+        local speed = v.baseSpeed * tideMul * abSlow
+        if not isFriendly(v.kind) and v.bellHold > 0 then speed = speed * 0.42 end
+
+        local steerY = (targetY - v.y) * 0.65
+        for _, rf in ipairs(game.stage.reefs) do
+          local dx, dy = v.x - rf.x, v.y - rf.y
+          local d = math.sqrt(dx * dx + dy * dy)
+          if d < rf.r + 54 and v.x > rf.x - 16 then
+            if isFriendly(v.kind) then
+              if v.litNow or game.beaconActive > 0 or v.bellHold > 0 then
+                steerY = steerY + (dy >= 0 and 140 or -140)
+              elseif d < rf.r + 13 then
+                v.alive = false
+                game.friendlyLost = game.friendlyLost + 1
+                game.fortressHp = math.max(0, game.fortressHp - 10)
+                resetCombo()
+                playSfx("hit")
+                addNotice("Friendly struck unlit reef! -10", C.vermilionG)
+              end
+            elseif d < rf.r + 46 then
+              steerY = steerY + (dy >= 0 and 95 or -95)
+            end
+          end
+        end
+
+        if v.alive then
+          local holdBell = isFriendly(v.kind) and v.bellHold > 0 and (not gateOpen or v.x < 395)
+          if holdBell and v.x <= 385 then
+            v.stalled = false
+          elseif v.x <= WALL_X + 26 and not gateOpen then
+            if v.kind == "fireship" then
+              v.alive = false
+              game.defeated = game.defeated + 1
+              if game.gateChainLock[v.lane] > 0 then
+                game.oil = math.min(100, game.oil + 6)
+                bumpCombo(200)
+                game.hitStop = 0.06
+                triggerShake(0.24, -1, 0)
+                playSfx("bell")
+                addParticles(WALL_X + 16, v.y, 24, C.giltBright)
+                addNotice("CHAIN BLOCK! 0 DMG!", C.giltBright, true, WALL_X + 86, v.y - 24)
+              else
+                game.fortressHp = math.max(0, game.fortressHp - 8)
+                triggerShake(0.2, -0.8, 0)
+                playSfx("hit")
+                addNotice("Gate Shielded Fireship -8", C.vermilionG)
+              end
+            else
+              v.x = WALL_X + 26
+              v.stalled = true
+              v.ramCd = v.ramCd - dt
+              if v.ramCd <= 0 then
+                if not isFriendly(v.kind) then
+                  local dmg = v.kind == "barge" and 9 or 5
+                  v.ramCd = 2.5
+                  game.fortressHp = math.max(0, game.fortressHp - dmg)
+                  triggerShake(0.14, -0.7, 0)
+                  playSfx("hit")
+                  addNotice("Raider ramming closed gate! -" .. dmg, C.vermilionG)
+                else
+                  v.ramCd = 3.2
+                  addNotice("Merchant waiting outside closed gate!", C.giltBright)
+                end
+              end
+            end
+          else
+            v.stalled = false
+            local vy = clamp(steerY, -78, 78)
+            v.x = v.x - speed * dt
+            v.y = clamp(v.y + vy * dt, 98, WORLD_H - 98)
+            local wantH = clamp(math.atan2(-vy, math.max(18, speed)), -0.42, 0.42)
+            v.heading = v.heading + (wantH - v.heading) * math.min(1, dt * 6.5)
+            local lastW = v.wake[#v.wake]
+            if (not lastW) or math.sqrt((v.x - lastW.x) ^ 2 + (v.y - lastW.y) ^ 2) >= 16 then
+              table.insert(v.wake, { x = v.x + 20, y = v.y })
+              if #v.wake > 8 then table.remove(v.wake, 1) end
+            end
+          end
+
+          if v.alive and v.x <= WALL_X - 8 and gateOpen then
+            v.alive = false
+            if isFriendly(v.kind) then
+              game.saved = game.saved + 1
+              game.oil = math.min(100, game.oil + 16)
+              bumpCombo(150)
+              playSfx("saved")
+              addParticles(WALL_X - 10, v.y, 12, C.malachiteG)
+              addNotice("Merchant Safe in Harbor! +16 Oil", C.malachiteG)
+            else
+              local dmg = (v.kind == "barge" and 30) or (v.kind == "fireship" and 28) or 22
+              game.fortressHp = math.max(0, game.fortressHp - dmg)
+              resetCombo()
+              triggerShake(0.32, -1, 0)
+              playSfx("hit")
+              addParticles(WALL_X - 6, v.y, 20, C.vermilionG)
+              addNotice("Enemy Breached Watergate! -" .. dmg, C.vermilionG)
+            end
           end
         end
       end
@@ -742,7 +1076,7 @@ function love.update(dt)
     if tracked then b.tx, b.ty = tracked.x, tracked.y end
     b.progress = b.progress + b.speed * dt
     if b.progress >= 1 then
-      if tracked and b.dealsDamage then applyBoltHit(tracked) end
+      if tracked and b.dealsDamage then applyBoltHit(tracked, b.critPowered) end
     else
       table.insert(nextBolts, b)
     end
@@ -760,6 +1094,7 @@ function love.update(dt)
 
   local nextNotices = {}
   for _, n in ipairs(game.notices) do
+    n.y = n.y - 12 * dt
     n.ttl = n.ttl - dt
     if n.ttl > 0 then table.insert(nextNotices, n) end
   end
@@ -767,13 +1102,24 @@ function love.update(dt)
 
   if game.fortressHp <= 0 then
     game.fortressHp = 0
+    game.stars = 0
     game.phase = "defeat"
   elseif not game.stage.endless then
+    local stageHasBoss = false
+    for _, sp in ipairs(game.stage.spawns) do
+      if sp.kind == "boss" then stageHasBoss = true break end
+    end
+    local bossCleared = (not stageHasBoss) or (game.bossDefeated and not hasBoss)
     local cleared = (game.nextSpawn > #game.stage.spawns and #game.vessels == 0 and game.elapsed > 10)
-    if game.remaining <= 0 or cleared then
-      if game.saved >= game.stage.minSaved then
+    if (game.remaining <= 0 or cleared) and not hasBoss then
+      if game.saved >= game.stage.minSaved and bossCleared then
         game.phase = "victory"
-      else
+        if game.fortressHp >= 85 and game.friendlyLost == 0 then game.stars = 3
+        elseif game.fortressHp >= 55 then game.stars = 2
+        else game.stars = 1 end
+        stageStars[game.stage.id] = math.max(stageStars[game.stage.id] or 0, game.stars)
+      elseif game.remaining <= 0 and bossCleared then
+        game.stars = 0
         game.phase = "defeat"
       end
     end
@@ -805,7 +1151,8 @@ function love.mousepressed(x, y, button)
   if wx <= WALL_X + 38 then
     if math.abs(wy - NORTH_GATE_Y) <= 58 then toggleGate("north") return end
     if math.abs(wy - SOUTH_GATE_Y) <= 58 then toggleGate("south") return end
-    if math.sqrt((wx - BEACON_N.x) ^ 2 + (wy - BEACON_N.y) ^ 2) <= 46 then triggerBeacon() return end
+    if math.sqrt((wx - BEACON_N.x) ^ 2 + (wy - BEACON_N.y) ^ 2) <= 48 then triggerBeacon("north") return end
+    if math.sqrt((wx - BEACON_S.x) ^ 2 + (wy - BEACON_S.y) ^ 2) <= 48 then triggerBeacon("south") return end
   end
   triggerCrossbow(wx, wy)
 end
@@ -888,13 +1235,15 @@ function love.draw()
   love.graphics.scale(w / WORLD_W, h / WORLD_H)
 
   if game.shake > 0 then
-    local amp = math.min(8, game.shake * 24)
-    love.graphics.translate(math.sin(clockSec * 60) * amp, math.cos(clockSec * 49) * amp * 0.7)
+    local amp = math.min(9.5, game.shake * 26)
+    love.graphics.translate(
+      game.shakeDirX * amp * 0.6 + math.sin(clockSec * 62) * amp * 0.7,
+      game.shakeDirY * amp * 0.6 + math.cos(clockSec * 49) * amp * 0.6
+    )
   end
 
   love.graphics.clear(C.lacquer[1], C.lacquer[2], C.lacquer[3], 1)
 
-  -- Title cinema backdrop using real 4K Ming key art
   if game.phase == "title" and art.cover then
     love.graphics.setColor(1, 1, 1, 1)
     local cw, ch = art.cover:getDimensions()
@@ -902,13 +1251,25 @@ function love.draw()
     love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.52)
     love.graphics.rectangle("fill", 0, 0, WORLD_W, WORLD_H)
   else
-    -- Hand-painted Ming maritime fortress map texture
     if art.mapBg then
       love.graphics.setColor(1, 1, 1, 1)
       local mw, mh = art.mapBg:getDimensions()
       love.graphics.draw(art.mapBg, 0, 0, 0, WORLD_W / mw, WORLD_H / mh)
       love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.34)
       love.graphics.rectangle("fill", WALL_X, 0, WORLD_W - WALL_X, WORLD_H)
+    end
+
+    -- Dynamic ink tide ribbons
+    love.graphics.setColor(C.gilt[1], C.gilt[2], C.gilt[3], 0.12)
+    for row = 0, 5 do
+      local y0 = 104 + row * 102
+      local pts = {}
+      local shift = (clockSec * (28 + row * 6)) % 240
+      for x = WALL_X + 16, WORLD_W, 48 do
+        table.insert(pts, x)
+        table.insert(pts, y0 + math.sin((x + shift) * 0.022 + row) * 7)
+      end
+      love.graphics.line(pts)
     end
 
     if game.stage.hasTides and game.tideLane ~= "calm" then
@@ -924,7 +1285,6 @@ function love.draw()
       love.graphics.circle("line", rf.x, rf.y, rf.r + 7 + math.sin(clockSec * 2.5) * 4)
     end
 
-    -- Volumetric gold copper-mirror cone
     local halfA, range = getBeamParams()
     love.graphics.setBlendMode("add")
     love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], 0.24)
@@ -935,30 +1295,77 @@ function love.draw()
     end
     love.graphics.setBlendMode("alpha")
 
-    -- Vessels with real transparent RGBA sprites
+    -- Vessels (4 hostile types + friendlies + Stage 5 Flagship Boss)
+    local activeBoss = nil
     for _, v in ipairs(game.vessels) do
+      if v.kind == "boss" then activeBoss = v end
       local showFriendly = isFriendly(v.kind) or v.disguised
-      if not v.revealed and not v.litNow then
+      if v.stealthed and not v.litNow then
+        love.graphics.setColor(C.mist[1], C.mist[2], C.mist[3], 0.2)
+        love.graphics.ellipse("line", v.x, v.y, 26, 11)
+      elseif not v.revealed and not v.litNow and v.kind ~= "boss" then
         love.graphics.setColor(0.12, 0.10, 0.09, 0.78)
         love.graphics.ellipse("fill", v.x, v.y, 24, 10)
       else
+        if #v.wake >= 2 then
+          love.graphics.setColor(v.kind == "fireship" and C.vermilionG or C.ivory)
+          for i = 2, #v.wake do
+            love.graphics.line(v.wake[i - 1].x, v.wake[i - 1].y, v.wake[i].x, v.wake[i].y)
+          end
+        end
+        if v.kind == "fireship" then
+          love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.45)
+          love.graphics.circle("fill", v.x + 6, v.y, 34)
+        end
         local sp = showFriendly and art.merchant or art.raider
-        local sz = v.kind == "barge" and 96 or (v.kind == "fisher" and 66 or 82)
+        local sz = (v.kind == "boss" and 146) or (v.kind == "barge" and 96) or (v.kind == "fisher" and 66) or 82
         if sp then
-          love.graphics.setColor(1, 1, 1, v.litNow and 1.0 or 0.7)
+          love.graphics.setColor(1, 1, 1, (v.litNow or v.kind == "boss") and 1.0 or 0.72)
           drawSpriteCentered(sp, v.x, v.y, sz, v.heading)
         else
           love.graphics.setColor(showFriendly and C.ivory or C.vermilion)
-          love.graphics.ellipse("fill", v.x, v.y, 24, 11)
+          love.graphics.ellipse("fill", v.x, v.y, sz * 0.34, sz * 0.16)
+        end
+        if v.armorBreak > 0 and not showFriendly then
+          love.graphics.setColor(C.giltBright)
+          love.graphics.circle("line", v.x, v.y, sz * 0.46)
         end
         if v.hitFlash > 0 then
           love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], 0.7)
-          love.graphics.circle("fill", v.x, v.y, 28)
+          love.graphics.circle("fill", v.x, v.y, sz * 0.35)
         end
       end
     end
 
-    -- Animated Watergate Sluice Shutters
+    -- Boss red cannon telegraph beam & dual-phase health bar
+    if activeBoss then
+      if (activeBoss.bossCharge or 0) > 0 then
+        local pct = clamp(activeBoss.bossCharge / (activeBoss.bossChargeDur or 3.6), 0, 1)
+        love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.65)
+        love.graphics.setLineWidth(6 + pct * 14)
+        love.graphics.line(activeBoss.x - 48, activeBoss.y, WALL_X + 8, TOWER_Y)
+        love.graphics.setLineWidth(1)
+        love.graphics.setColor(C.giltBright)
+        love.graphics.circle("line", WALL_X + 8, TOWER_Y, 44 - pct * 18)
+      end
+
+      local bx, by, bw = 420, 56, 460
+      love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.92)
+      love.graphics.rectangle("fill", bx, by, bw, 38)
+      love.graphics.setColor(activeBoss.bossPhase == 2 and C.vermilionG or C.gilt)
+      love.graphics.rectangle("line", bx, by, bw, 38)
+      love.graphics.setFont(fonts.small)
+      love.graphics.setColor(C.giltBright)
+      love.graphics.print("FLAGSHIP BOSS (Phase " .. tostring(activeBoss.bossPhase) .. ")", bx + 10, by + 4)
+      love.graphics.setColor(C.vermilion)
+      love.graphics.rectangle("fill", bx + 10, by + 22, (bw - 20) * clamp(activeBoss.hp / activeBoss.maxHp, 0, 1), 10)
+      if (activeBoss.bossArmorHp or 0) > 0 then
+        love.graphics.setColor(C.gilt)
+        love.graphics.rectangle("fill", bx + 10, by + 22, (bw - 20) * clamp(activeBoss.bossArmorHp / activeBoss.bossMaxArmorHp, 0, 1), 10)
+      end
+    end
+
+    -- Animated Watergate Sluice Shutters + Iron-Chain Lock
     for _, g in ipairs({ { id = "north", y = NORTH_GATE_Y }, { id = "south", y = SOUTH_GATE_Y } }) do
       local shutter = game.gateShutter[g.id]
       if shutter > 0.03 then
@@ -966,9 +1373,14 @@ function love.draw()
         love.graphics.setColor(C.vermilionD)
         love.graphics.rectangle("fill", WALL_X - 10, g.y - 34, 14, leafH)
         love.graphics.rectangle("fill", WALL_X - 10, g.y + 34 - leafH, 14, leafH)
-        love.graphics.setColor(C.gilt)
+        love.graphics.setColor(game.gateChainLock[g.id] > 0 and C.giltBright or C.gilt)
         love.graphics.rectangle("line", WALL_X - 10, g.y - 34, 14, leafH)
         love.graphics.rectangle("line", WALL_X - 10, g.y + 34 - leafH, 14, leafH)
+        if game.gateChainLock[g.id] > 0 then
+          love.graphics.setLineWidth(3)
+          love.graphics.line(WALL_X + 10, g.y - 36, WALL_X + 16, g.y, WALL_X + 10, g.y + 36)
+          love.graphics.setLineWidth(1)
+        end
       else
         love.graphics.setColor(C.malachiteG)
         love.graphics.circle("fill", WALL_X + 4, g.y - 38, 5)
@@ -976,7 +1388,21 @@ function love.draw()
       end
     end
 
-    -- Real Hand-Painted Watchtower & Beacon Sprites
+    -- Linked Beacon Golden Transmission Arc
+    if game.beaconLinkSec > 0 then
+      love.graphics.setBlendMode("add")
+      love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.7)
+      love.graphics.setLineWidth(7)
+      love.graphics.line(BEACON_N.x, BEACON_N.y, TOWER_X, TOWER_Y, BEACON_S.x, BEACON_S.y)
+      love.graphics.setColor(C.giltBright)
+      love.graphics.setLineWidth(2.5)
+      love.graphics.line(BEACON_N.x, BEACON_N.y, TOWER_X, TOWER_Y, BEACON_S.x, BEACON_S.y)
+      love.graphics.line(BEACON_N.x, BEACON_N.y, 64, TOWER_Y, BEACON_S.x, BEACON_S.y)
+      love.graphics.setLineWidth(1)
+      love.graphics.setBlendMode("alpha")
+    end
+
+    -- Watchtower & Mountain Beacon Sprites
     love.graphics.setColor(1, 1, 1, 1)
     if art.beacon then
       drawSpriteCentered(art.beacon, TOWER_X, TOWER_Y, 88, 0)
@@ -999,10 +1425,9 @@ function love.draw()
     for _, b in ipairs(game.bolts) do
       local x = b.sx + (b.tx - b.sx) * b.progress
       local y = b.sy + (b.ty - b.sy) * b.progress
-      love.graphics.setColor(C.vermilionG)
-      love.graphics.line(x - 16, y, x, y)
-      love.graphics.setColor(C.giltBright)
-      love.graphics.circle("fill", x, y, 4.2)
+      love.graphics.setColor(b.critPowered and C.giltBright or C.vermilionG)
+      love.graphics.line(x - 18, y, x, y)
+      love.graphics.circle("fill", x, y, 4.4)
     end
 
     for _, p in ipairs(game.particles) do
@@ -1010,38 +1435,63 @@ function love.draw()
       love.graphics.circle("fill", p.x, p.y, p.size)
     end
 
+    -- Woodblock stamp notices
+    love.graphics.setFont(fonts.body)
+    for _, n in ipairs(game.notices) do
+      local alpha = clamp(n.ttl / (n.maxTtl * 0.45), 0, 1)
+      if n.stamp then
+        love.graphics.setColor(C.vermilionD[1], C.vermilionD[2], C.vermilionD[3], alpha * 0.92)
+        love.graphics.rectangle("fill", n.x - 105, n.y - 12, 210, 26)
+        love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], alpha)
+        love.graphics.rectangle("line", n.x - 105, n.y - 12, 210, 26)
+        love.graphics.printf(n.text, n.x - 105, n.y - 7, 210, "center")
+      else
+        love.graphics.setColor(n.tone[1], n.tone[2], n.tone[3], alpha)
+        love.graphics.print(n.text, n.x - 80, n.y)
+      end
+    end
+
+    -- Full-screen Triumph Stamp after defeating Stage 5 Boss
+    if game.triumphStamp > 0 then
+      local alpha = clamp(game.triumphStamp / 0.8, 0, 1)
+      love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.9 * alpha)
+      love.graphics.rectangle("fill", WORLD_W * 0.5 - 150, WORLD_H * 0.5 - 52, 300, 104)
+      love.graphics.setColor(C.vermilion[1], C.vermilion[2], C.vermilion[3], alpha)
+      love.graphics.setLineWidth(4)
+      love.graphics.rectangle("line", WORLD_W * 0.5 - 150, WORLD_H * 0.5 - 52, 300, 104)
+      love.graphics.setLineWidth(1)
+      love.graphics.setFont(fonts.head)
+      love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], alpha)
+      love.graphics.printf("YONGCHANG TRIUMPH!\nFLAGSHIP BOSS DEFEATED", WORLD_W * 0.5 - 140, WORLD_H * 0.5 - 26, 280, "center")
+    end
+
     -- Top & bottom black-lacquer HUD bars
-    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.9)
+    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.92)
     love.graphics.rectangle("fill", 0, 0, WORLD_W, 46)
     love.graphics.rectangle("fill", 0, WORLD_H - 38, WORLD_W, 38)
     love.graphics.setFont(fonts.body)
     love.graphics.setColor(C.ivory)
     love.graphics.print(
       string.format(
-        "%s | HP: %d | Oil: %d | Saved: %d/%d | Sunk: %d | Bolts: %d | Time: %ds",
+        "%s | HP:%d | Oil:%d | Saved:%d/%d | Sunk:%d | Combo:%dx(%.2f) | Time:%ds",
         game.stage.name, math.floor(game.fortressHp), math.floor(game.oil),
-        game.saved, game.stage.minSaved, game.defeated, game.arrows, math.ceil(game.remaining)
+        game.saved, game.stage.minSaved, game.defeated, game.comboCount, game.comboMult, math.ceil(game.remaining)
       ),
-      18, 14
+      16, 14
     )
     love.graphics.setFont(fonts.small)
     love.graphics.setColor(C.gilt)
     love.graphics.print(
       string.format(
-        "[Mouse/W/S] Aim  [Q] Beam:%s  [1] N-Gate:%s  [2] S-Gate:%s  [F/Click] Salvo  [R] Bell  [E] Beacon(22)  [Space] Pause  [Esc] Quit",
-        game.beamMode, game.gates.north and "OPEN" or "SHUT", game.gates.south and "OPEN" or "SHUT"
+        "[Mouse/W/S] Aim(+35%% Break)  [Q] Beam:%s  [1/2] IronChain Gates  [F/Click] Salvo  [R] Bell  [E x2] Link Beacons  [Space] Pause  [Esc] Quit",
+        game.beamMode
       ),
-      18, WORLD_H - 25
+      16, WORLD_H - 25
     )
-
-    for i, n in ipairs(game.notices) do
-      love.graphics.setColor(n.tone)
-      love.graphics.print(n.text, WORLD_W * 0.42, 58 + (i - 1) * 20)
-    end
   end
 
   if game.phase ~= "playing" then
-    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.86)
+    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.88)
     love.graphics.rectangle("fill", 180, 165, 920, 390)
     love.graphics.setColor(C.gilt)
     love.graphics.rectangle("line", 180, 165, 920, 390)
@@ -1051,31 +1501,32 @@ function love.draw()
     love.graphics.setFont(fonts.title)
     love.graphics.setColor(C.ivory)
     if game.phase == "title" then
-      love.graphics.printf("BEACON OF YONGCHANG (Yongchang Fengdeng)", 200, 205, 880, "center")
+      love.graphics.printf("BEACON OF YONGCHANG (V4 Champion)", 200, 205, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.setColor(C.gilt)
-      love.graphics.printf("2026 OSGJ Theme: Watch & Guard | Ming Black Lacquer x Vermilion Edition", 200, 270, 880, "center")
+      love.graphics.printf("2026 OSGJ Watch & Guard | Fog Armor-Break + Linked Beacons + 4 Enemy Classes + Flagship Boss", 200, 270, 880, "center")
       love.graphics.setColor(C.ivory)
       love.graphics.printf(
-        "Press [Enter/Click] to begin Stage 1, or press [1]-[5] for Chapters 1-5, [6] for Endless Watch.\nPress [Esc] to quit cleanly.",
-        220, 340, 840, "center"
+        "Press [Enter/Click] to begin Stage 1, or [1]-[5] for Chapters 1-5, [6] for Endless Watch.\nDouble-press [E] to ignite Linked Beacons! Press [Esc] to quit cleanly.",
+        220, 335, 840, "center"
       )
     elseif game.phase == "paused" then
       love.graphics.printf("WATCH PAUSED", 200, 240, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.printf("Press [Space/Enter] to Resume | [R] Restart Stage | [Esc] Quit Game", 220, 330, 840, "center")
     elseif game.phase == "victory" then
-      love.graphics.printf("DAWN BREAKS - YONGCHANG SECURE!", 200, 230, 880, "center")
+      local starTxt = string.rep("*", game.stars) .. string.rep("-", 3 - game.stars)
+      love.graphics.printf("DAWN BREAKS - YONGCHANG SECURE! [" .. starTxt .. "]", 200, 230, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.printf(
-        string.format("Saved: %d | Raiders Sunk: %d | Score: %d\nPress [Enter/Click] for Next Stage", game.saved, game.defeated, game.score),
+        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] for Next Stage", game.saved, game.defeated, game.maxCombo, game.score),
         220, 320, 840, "center"
       )
     elseif game.phase == "defeat" then
       love.graphics.printf("BEACON DIMMED - FORTRESS BREACHED", 200, 230, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.printf(
-        string.format("Saved: %d | Raiders Sunk: %d | Score: %d\nPress [Enter/Click] to Retry Stage", game.saved, game.defeated, game.score),
+        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] to Retry Stage", game.saved, game.defeated, game.maxCombo, game.score),
         220, 320, 840, "center"
       )
     end

@@ -1,7 +1,9 @@
 import type { AudioEvent } from '../core/types';
 
-// Chinese Pentatonic Scale (D Gong / 宫商角徵羽: D4, E4, F#4? No, pure D-E-G-A-B-D5-E5!)
+// Chinese Pentatonic Scale (D Gong / 宫商角徵羽: D4, E4, G4, A4, B4, D5, E5)
 const PENTATONIC_HZ = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25];
+
+export type MusicThreatLevel = 'normal' | 'fireship' | 'boss';
 
 export class Soundscape {
   private ctx: AudioContext | null = null;
@@ -10,7 +12,9 @@ export class Soundscape {
   private muted = false;
   private unlocked = false;
   private musicTimer = 0;
+  private drumTimer = 0;
   private noteStep = 0;
+  private drumStep = 0;
 
   public unlock(): void {
     if (this.unlocked) {
@@ -62,7 +66,12 @@ export class Soundscape {
     }
   }
 
-  public tickMusic(dt: number, intensity: number, storm: boolean): void {
+  public tickMusic(
+    dt: number,
+    intensity: number,
+    storm: boolean,
+    threat: MusicThreatLevel = 'normal'
+  ): void {
     if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
 
     if (this.surfGain) {
@@ -72,12 +81,37 @@ export class Soundscape {
 
     this.musicTimer -= dt;
     if (this.musicTimer <= 0) {
-      const motif = [0, 2, 3, 5, 4, 2, 1, 3];
+      const motif =
+        threat === 'boss' ? [0, 3, 2, 5, 4, 3, 0, 1] : [0, 2, 3, 5, 4, 2, 1, 3];
       const idx = motif[this.noteStep % motif.length];
-      const freq = PENTATONIC_HZ[idx] * (intensity > 0.65 && this.noteStep % 4 === 0 ? 0.5 : 1);
-      this.playGuqinNote(freq, 1.85, 0.09 + intensity * 0.04);
+      const octaveMul =
+        threat === 'boss' && this.noteStep % 2 === 0
+          ? 0.5
+          : intensity > 0.65 && this.noteStep % 4 === 0
+            ? 0.5
+            : 1;
+      const freq = PENTATONIC_HZ[idx] * octaveMul;
+      this.playGuqinNote(freq, threat === 'boss' ? 1.35 : 1.85, 0.09 + intensity * 0.045);
       this.noteStep += 1;
-      this.musicTimer = Math.max(1.25, 2.35 - intensity * 0.75);
+      const baseTempo = threat === 'boss' ? 0.72 : threat === 'fireship' ? 1.05 : 2.25;
+      this.musicTimer = Math.max(0.55, baseTempo - intensity * 0.55);
+    }
+
+    // Dynamic Ming war-drum ostinato when Fireship or Stage 5 Flagship Boss is on the bay!
+    if (threat !== 'normal') {
+      this.drumTimer -= dt;
+      if (this.drumTimer <= 0) {
+        const isAccent = this.drumStep % 4 === 0;
+        const isBoss = threat === 'boss';
+        this.playTangguPulse(isAccent ? 124 : 96, isBoss ? (isAccent ? 0.32 : 0.18) : 0.16);
+        if (isBoss && this.drumStep % 8 === 6) {
+          this.playBronzeBell(310, 0.75);
+        }
+        this.drumStep += 1;
+        this.drumTimer = isBoss ? 0.34 : 0.52;
+      }
+    } else {
+      this.drumTimer = 0.2;
     }
   }
 
@@ -99,6 +133,46 @@ export class Soundscape {
       case 'enemy_sunk':
         this.playPercussiveHit(110, 0.42, 0.3);
         this.playGuqinNote(440, 0.6, 0.12);
+        break;
+      case 'armor_break':
+        this.playGuqinNote(659.25, 0.32, 0.13);
+        break;
+      case 'chain_block':
+        this.playBronzeBell(520, 0.9);
+        this.playSluiceRumble();
+        break;
+      case 'beacon_link':
+        this.playWarDrum();
+        this.playFireFlare();
+        this.playGuqinNote(440, 0.9, 0.18, 0.08);
+        this.playGuqinNote(587.33, 1.1, 0.2, 0.2);
+        this.playGuqinNote(659.25, 1.3, 0.2, 0.34);
+        break;
+      case 'fireship_alert':
+        this.playWarDrum();
+        this.playBronzeBell(590, 0.7);
+        break;
+      case 'boss_spawn':
+        this.playLowGong(78, 1.7, 0.38);
+        this.playWarDrum();
+        break;
+      case 'boss_charge':
+        this.playBronzeBell(295, 1.15);
+        break;
+      case 'boss_interrupt':
+        this.playBronzeBell(660, 1.0);
+        this.playGuqinNote(587.33, 0.9, 0.22, 0.08);
+        break;
+      case 'boss_phase2':
+        this.playLowGong(88, 1.4, 0.36);
+        this.playWarDrum();
+        break;
+      case 'boss_defeat':
+        this.playLowGong(96, 1.6, 0.36);
+        this.playWarDrum();
+        this.playGuqinNote(392.0, 1.1, 0.2, 0.15);
+        this.playGuqinNote(493.88, 1.2, 0.2, 0.32);
+        this.playGuqinNote(587.33, 1.8, 0.25, 0.48);
         break;
       case 'friendly_saved':
         this.playGuqinNote(440, 0.75, 0.16);
@@ -168,6 +242,24 @@ export class Soundscape {
     filter.connect(gain);
     gain.connect(this.masterGain);
     src.start();
+  }
+
+  private playTangguPulse(freq: number, volume: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(volume, now);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+    osc.connect(env);
+    env.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.3);
   }
 
   private playGuqinNote(freq: number, duration: number, volume: number, delaySec = 0): void {

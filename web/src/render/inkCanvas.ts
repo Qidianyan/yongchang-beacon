@@ -1,4 +1,4 @@
-import { getBeamMetrics, isFriendlyKind } from '../core/engine';
+import { getBeamMetrics, isFriendlyKind, isHostileKind } from '../core/engine';
 import { WORLD, type GameState, type Vessel } from '../core/types';
 
 // 明代黑大漆 × 朱砂木刻版画 × 泥金海防长卷（严禁蓝/深青/青/紫！）
@@ -117,9 +117,15 @@ export class InkRenderer {
   public render(ctx: CanvasRenderingContext2D, state: GameState, clockSec: number): void {
     ctx.save();
 
+    // Directional impact recoil + woodblock tremor shake
     if (state.screenShakeSec > 0) {
-      const amp = Math.min(9.5, state.screenShakeSec * 28);
-      ctx.translate(Math.sin(clockSec * 64) * amp, Math.cos(clockSec * 51) * amp * 0.72);
+      const amp = Math.min(11, state.screenShakeSec * 29);
+      const recoilX = state.shakeDirX * amp * 0.65;
+      const recoilY = state.shakeDirY * amp * 0.65;
+      ctx.translate(
+        recoilX + Math.sin(clockSec * 68) * amp * 0.72,
+        recoilY + Math.cos(clockSec * 53) * amp * 0.58
+      );
     }
 
     // Layer 0: Hand-painted Ming Black Lacquer Fortress & Maritime Map Texture
@@ -135,14 +141,14 @@ export class InkRenderer {
       ctx.drawImage(this.fallbackSeaCanvas, 0, 0);
     }
 
-    // Layer 1: Dynamic water shimmer, tide currents & churning reef surf
+    // Layer 1: Dynamic ink tide ribbons, sea ripples & churning reef surf
     this.drawDynamicWater(ctx, state, clockSec);
     this.drawReefs(ctx, state, clockSec);
 
     // Layer 2: Copper-mirror water illumination wash beneath ships
     this.drawBeamBaseWash(ctx, state, clockSec);
 
-    // Layer 3: Vessels (real hand-painted RGBA sprites + curved wake ribbons)
+    // Layer 3: Vessels (4 hostile classes + friendlies + Stage 5 Flagship Boss)
     for (const v of state.vessels) {
       if (v.alive) {
         this.drawVessel(ctx, v, state, clockSec);
@@ -155,17 +161,20 @@ export class InkRenderer {
     // Layer 5: Additive volumetric gilt-gold light beam + floating illuminated mist motes
     this.drawVolumetricBeamHighlights(ctx, state, clockSec);
 
-    // Layer 6: Re-draw bright vessel tactical telemetry & lanterns cleanly above fog
+    // Layer 6: Boss red warning cannon telegraph + bright vessel tactical overlays cleanly above fog
+    this.drawBossTelegraph(ctx, state, clockSec);
     for (const v of state.vessels) {
-      if (v.alive && (v.litNow || state.beaconActiveSec > 0)) {
-        this.drawVesselTacticalOverlay(ctx, v, clockSec);
+      if (v.alive && (v.litNow || state.beaconActiveSec > 0 || v.kind === 'boss')) {
+        if (!v.stealthed) {
+          this.drawVesselTacticalOverlay(ctx, v, clockSec);
+        }
       }
     }
 
-    // Layer 7: Interactive Fortress Watergate Sluices + Real Hand-Painted Beacon Towers
+    // Layer 7: Interactive Fortress Watergate Sluices, Iron Chains, Beacons & Linked Beacon Arc
     this.drawFortressInteractiveStructures(ctx, state, clockSec);
 
-    // Layer 8: Shockwaves (Bell & Beacon Fire), Flaming 3-Bolt Salvos, Particles & Storm Rain
+    // Layer 8: Shockwaves, Flaming 3-Bolt Salvos, Particles & Storm Rain
     this.drawShockwaves(ctx, state);
     this.drawCrossbowBolts(ctx, state);
     this.drawParticles(ctx, state);
@@ -173,8 +182,10 @@ export class InkRenderer {
       this.drawStormRain(ctx, clockSec);
     }
 
-    // Layer 9: Brush Callouts & Lacquer Gold-Leaf Frame Vignette
+    // Layer 9: Boss Dual-Phase Health Bar, Woodblock Seal Callouts, Triumph Stamp & Vignette
+    this.drawBossHud(ctx, state, clockSec);
     this.drawCallouts(ctx, state);
+    this.drawTriumphStamp(ctx, state);
     this.drawLacquerVignette(ctx, state);
 
     ctx.restore();
@@ -182,11 +193,30 @@ export class InkRenderer {
 
   private drawDynamicWater(ctx: CanvasRenderingContext2D, state: GameState, clockSec: number): void {
     ctx.save();
+
+    // Flowing Ming woodblock ink tide ribbons across the bay
+    const span = WORLD.WIDTH - WORLD.WALL_X;
+    for (let row = 0; row < 6; row++) {
+      const baseY = 104 + row * 102;
+      const speed = 28 + (row % 3) * 14 + (state.stage.hasStorm ? 18 : 0);
+      const shift = (clockSec * speed) % 240;
+      ctx.strokeStyle =
+        row % 2 === 0 ? 'rgba(229, 184, 91, 0.085)' : 'rgba(242, 234, 217, 0.055)';
+      ctx.lineWidth = row % 2 === 0 ? 1.5 : 1.1;
+      ctx.beginPath();
+      for (let x = WORLD.WALL_X + 12; x <= WORLD.WIDTH + 40; x += 28) {
+        const wave = Math.sin((x + shift) * 0.022 + row * 1.4) * 7.5;
+        if (x === WORLD.WALL_X + 12) ctx.moveTo(x, baseY + wave);
+        else ctx.lineTo(x, baseY + wave);
+      }
+      ctx.stroke();
+    }
+
+    // Delicate woodblock wave crests
     ctx.strokeStyle = 'rgba(229, 184, 91, 0.11)';
     ctx.lineWidth = 1.25;
     for (let i = 0; i < 18; i++) {
       const y = 58 + i * 36;
-      const span = WORLD.WIDTH - WORLD.WALL_X;
       const rx = WORLD.WIDTH - ((clockSec * (16 + (i % 3) * 7) + i * 87) % span);
       ctx.beginPath();
       ctx.moveTo(rx - 26, y);
@@ -197,16 +227,15 @@ export class InkRenderer {
     if (state.stage.hasTides && state.tideLane !== 'calm') {
       const laneY = state.tideLane === 'north' ? WORLD.NORTH_GATE_Y : WORLD.SOUTH_GATE_Y;
       const grad = ctx.createLinearGradient(WORLD.WALL_X, laneY, WORLD.WIDTH, laneY);
-      grad.addColorStop(0, 'rgba(229, 184, 91, 0.2)');
-      grad.addColorStop(0.55, 'rgba(242, 234, 217, 0.1)');
+      grad.addColorStop(0, 'rgba(229, 184, 91, 0.22)');
+      grad.addColorStop(0.55, 'rgba(242, 234, 217, 0.11)');
       grad.addColorStop(1, 'rgba(229, 184, 91, 0.02)');
       ctx.fillStyle = grad;
       ctx.fillRect(WORLD.WALL_X + 8, laneY - 46, WORLD.WIDTH - WORLD.WALL_X - 8, 92);
 
-      ctx.strokeStyle = 'rgba(246, 220, 147, 0.36)';
+      ctx.strokeStyle = 'rgba(246, 220, 147, 0.38)';
       ctx.lineWidth = 1.8;
       for (let i = 0; i < 9; i++) {
-        const span = WORLD.WIDTH - WORLD.WALL_X;
         const rx = WORLD.WIDTH - ((clockSec * 175 + i * 135) % span);
         const ry = laneY - 28 + (i % 3) * 28;
         ctx.beginPath();
@@ -282,9 +311,9 @@ export class InkRenderer {
     ctx.rotate(state.beamAngle);
 
     const beamGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, range);
-    beamGrad.addColorStop(0, `rgba(246, 220, 147, ${0.42 * flicker})`);
-    beamGrad.addColorStop(0.42, `rgba(229, 184, 91, ${0.22 * flicker})`);
-    beamGrad.addColorStop(0.82, `rgba(214, 50, 24, ${0.08 * flicker})`);
+    beamGrad.addColorStop(0, `rgba(246, 220, 147, ${0.44 * flicker})`);
+    beamGrad.addColorStop(0.42, `rgba(229, 184, 91, ${0.24 * flicker})`);
+    beamGrad.addColorStop(0.82, `rgba(214, 50, 24, ${0.09 * flicker})`);
     beamGrad.addColorStop(1, 'rgba(229, 184, 91, 0)');
 
     ctx.fillStyle = beamGrad;
@@ -296,7 +325,7 @@ export class InkRenderer {
     ctx.restore();
 
     if (state.beaconActiveSec > 0) {
-      const alpha = Math.min(0.28, state.beaconActiveSec * 0.085);
+      const alpha = Math.min(state.beaconLinkSec > 0 ? 0.34 : 0.26, state.beaconActiveSec * 0.085);
       const fireWash = ctx.createRadialGradient(
         WORLD.BEACON_NORTH.x,
         WORLD.BEACON_NORTH.y,
@@ -306,7 +335,7 @@ export class InkRenderer {
         WORLD.WIDTH
       );
       fireWash.addColorStop(0, `rgba(242, 100, 58, ${alpha * 1.45})`);
-      fireWash.addColorStop(0.5, `rgba(229, 184, 91, ${alpha * 0.85})`);
+      fireWash.addColorStop(0.5, `rgba(229, 184, 91, ${alpha * 0.9})`);
       fireWash.addColorStop(1, 'rgba(214, 50, 24, 0.04)');
       ctx.fillStyle = fireWash;
       ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
@@ -314,26 +343,31 @@ export class InkRenderer {
   }
 
   private drawVessel(ctx: CanvasRenderingContext2D, v: Vessel, state: GameState, clockSec: number): void {
-    const bob = Math.sin(v.bobPhase) * 2.4;
+    const bob = Math.sin(v.bobPhase) * (v.kind === 'boss' ? 1.8 : 2.4);
     const isApparentFriendly = isFriendlyKind(v.kind) || v.disguised;
-    const clearlyVisible = v.litNow || state.beaconActiveSec > 0;
+    const clearlyVisible = v.litNow || state.beaconActiveSec > 0 || v.kind === 'boss';
 
-    if (v.wake.length >= 2) {
+    // Dual-ribbon stern water wake (fireship trails scorching crimson-gold embers)
+    if (v.wake.length >= 2 && (!v.stealthed || clearlyVisible)) {
       ctx.save();
+      const spread = v.kind === 'boss' ? 16 : 6;
       for (let i = 1; i < v.wake.length; i++) {
         const p0 = v.wake[i - 1];
         const p1 = v.wake[i];
         const ratio = i / v.wake.length;
-        const alpha = (clearlyVisible ? 0.34 : 0.11) * ratio;
-        ctx.strokeStyle = isApparentFriendly
-          ? `rgba(242, 234, 217, ${alpha})`
-          : `rgba(242, 100, 58, ${alpha * 0.9})`;
-        ctx.lineWidth = 1.4 + ratio * 2.4;
+        const alpha = (clearlyVisible ? 0.42 : 0.14) * ratio;
+        ctx.strokeStyle =
+          v.kind === 'fireship'
+            ? `rgba(242, 100, 58, ${alpha * 1.4})`
+            : isApparentFriendly
+              ? `rgba(242, 234, 217, ${alpha})`
+              : `rgba(229, 184, 91, ${alpha * 0.92})`;
+        ctx.lineWidth = (v.kind === 'boss' ? 2.8 : 1.5) + ratio * 2.6;
         ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y - 5 * ratio);
-        ctx.lineTo(p1.x, p1.y - 7 * ratio);
-        ctx.moveTo(p0.x, p0.y + 5 * ratio);
-        ctx.lineTo(p1.x, p1.y + 7 * ratio);
+        ctx.moveTo(p0.x, p0.y - spread * ratio);
+        ctx.lineTo(p1.x, p1.y - (spread + 3) * ratio);
+        ctx.moveTo(p0.x, p0.y + spread * ratio);
+        ctx.lineTo(p1.x, p1.y + (spread + 3) * ratio);
         ctx.stroke();
       }
       ctx.restore();
@@ -342,6 +376,24 @@ export class InkRenderer {
     ctx.save();
     ctx.translate(v.x, v.y + bob);
     ctx.rotate(v.headingRad);
+
+    // Stealth Fog Shadow Ship cloaked in dark fog: ghostly dark ripple silhouette only!
+    if (v.stealthed && !clearlyVisible) {
+      const ripple = 0.5 + 0.5 * Math.sin(clockSec * 5 + v.id);
+      ctx.strokeStyle = `rgba(158, 144, 124, ${0.14 + ripple * 0.1})`;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 28 + ripple * 4, 12 + ripple * 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(14, 11, 10, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 22, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
 
     if (!v.revealed && !clearlyVisible) {
       ctx.fillStyle = 'rgba(22, 18, 16, 0.82)';
@@ -355,50 +407,102 @@ export class InkRenderer {
       return;
     }
 
-    ctx.fillStyle = 'rgba(8, 6, 5, 0.56)';
+    const size =
+      v.kind === 'boss'
+        ? 152
+        : v.kind === 'barge'
+          ? 104
+          : v.kind === 'merchant'
+            ? 86
+            : v.kind === 'fisher'
+              ? 70
+              : v.kind === 'fireship'
+                ? 84
+                : v.kind === 'stealth'
+                  ? 82
+                  : v.disguised
+                    ? 78
+                    : 84;
+
+    // Hull drop shadow
+    ctx.fillStyle = 'rgba(8, 6, 5, 0.62)';
     ctx.beginPath();
-    ctx.ellipse(3, 5, v.kind === 'barge' ? 40 : 32, v.kind === 'barge' ? 19 : 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(3, 5, size * 0.44, size * 0.21, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const sprite = isApparentFriendly ? this.sprites.merchant : this.sprites.raider;
-    const size =
-      v.kind === 'merchant'
-        ? 86
-        : v.kind === 'fisher'
-          ? 70
-          : v.kind === 'barge'
-            ? 104
-            : v.disguised
-              ? 78
-              : 86;
+    // Fireship scorching flame aura underneath sprite
+    if (v.kind === 'fireship') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const flamePulse = 0.82 + 0.18 * Math.sin(clockSec * 22 + v.id);
+      const fireAura = ctx.createRadialGradient(8, 0, 4, 8, 0, size * 0.64 * flamePulse);
+      fireAura.addColorStop(0, 'rgba(255, 232, 160, 0.92)');
+      fireAura.addColorStop(0.42, 'rgba(242, 100, 58, 0.72)');
+      fireAura.addColorStop(1, 'rgba(214, 50, 24, 0)');
+      ctx.fillStyle = fireAura;
+      ctx.beginPath();
+      ctx.arc(8, 0, size * 0.64 * flamePulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
+    const sprite = isApparentFriendly ? this.sprites.merchant : this.sprites.raider;
     if (isImgReady(sprite)) {
       ctx.save();
       if (!clearlyVisible) {
         ctx.globalAlpha = 0.68;
+      } else if (v.kind === 'stealth') {
+        ctx.globalAlpha = 0.88;
       }
       ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
 
       if (v.kind === 'barge') {
-        ctx.strokeStyle = 'rgba(229, 184, 91, 0.72)';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = 'rgba(229, 184, 91, 0.78)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.ellipse(0, 0, size * 0.45, size * 0.28, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
+      // Boss Lacquer Armor Plating (Phase 1) vs Burning Flagship Hull (Phase 2)
+      if (v.kind === 'boss') {
+        if (v.bossPhase === 1) {
+          ctx.strokeStyle = PALETTE.giltBright;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, size * 0.48, size * 0.31, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(214, 50, 24, 0.75)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, size * 0.54, size * 0.35, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const ember = ctx.createRadialGradient(0, 0, 8, 0, 0, size * 0.52);
+          ember.addColorStop(0, 'rgba(242, 100, 58, 0.45)');
+          ember.addColorStop(1, 'rgba(214, 50, 24, 0)');
+          ctx.fillStyle = ember;
+          ctx.beginPath();
+          ctx.arc(0, 0, size * 0.52, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
       if (v.hitFlashSec > 0) {
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = `rgba(246, 220, 147, ${Math.min(0.85, v.hitFlashSec * 4)})`;
+        ctx.fillStyle = `rgba(246, 220, 147, ${Math.min(0.88, v.hitFlashSec * 4)})`;
         ctx.beginPath();
-        ctx.arc(0, 0, size * 0.36, 0, Math.PI * 2);
+        ctx.arc(0, 0, size * 0.38, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     } else {
       ctx.fillStyle = isApparentFriendly ? PALETTE.ivory : PALETTE.vermilion;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, size * 0.34, size * 0.16, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -413,12 +517,14 @@ export class InkRenderer {
       ctx.arc(lanternX, 0, 15, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      const g = ctx.createRadialGradient(lanternX, 0, 1, lanternX, 0, 18);
-      g.addColorStop(0, 'rgba(242, 100, 58, 0.95)');
+      const glowR = v.kind === 'boss' ? 28 : v.kind === 'fireship' ? 24 : 18;
+      const g = ctx.createRadialGradient(lanternX, 0, 1, lanternX, 0, glowR);
+      g.addColorStop(0, v.kind === 'fireship' ? 'rgba(255, 236, 178, 0.98)' : 'rgba(242, 100, 58, 0.95)');
+      g.addColorStop(0.5, 'rgba(214, 50, 24, 0.55)');
       g.addColorStop(1, 'rgba(214, 50, 24, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(lanternX, 0, 18, 0, Math.PI * 2);
+      ctx.arc(lanternX, 0, glowR, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -429,8 +535,13 @@ export class InkRenderer {
     const fCtx = this.fogCtx;
     fCtx.clearRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
-    const beaconClear = state.beaconActiveSec > 0 ? Math.min(0.7, state.beaconActiveSec * 0.22) : 0;
-    const baseOpacity = Math.max(0.16, state.stage.fogDensity - beaconClear);
+    const beaconClear =
+      state.beaconLinkSec > 0
+        ? 0.72
+        : state.beaconActiveSec > 0
+          ? Math.min(0.65, state.beaconActiveSec * 0.22)
+          : 0;
+    const baseOpacity = Math.max(0.14, state.stage.fogDensity - beaconClear);
 
     const fogGrad = fCtx.createLinearGradient(WORLD.WALL_X - 24, 0, WORLD.WIDTH, 0);
     fogGrad.addColorStop(0, `rgba(16, 13, 12, ${baseOpacity * 0.38})`);
@@ -529,21 +640,102 @@ export class InkRenderer {
     ctx.restore();
   }
 
+  private drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameState, clockSec: number): void {
+    const boss = state.vessels.find((v) => v.alive && v.kind === 'boss' && (v.bossChargeSec ?? 0) > 0);
+    if (!boss || !boss.bossChargeSec || !boss.bossChargeDuration) return;
+
+    const pct = Math.min(1, boss.bossChargeSec / boss.bossChargeDuration);
+    const pulse = 0.65 + 0.35 * Math.sin(clockSec * 22);
+    const sx = boss.x - 52;
+    const sy = boss.y;
+    const tx = WORLD.WALL_X + 6;
+    const ty = WORLD.TOWER_Y;
+
+    ctx.save();
+    // Red telegraph danger corridor
+    const grad = ctx.createLinearGradient(sx, sy, tx, ty);
+    grad.addColorStop(0, `rgba(242, 100, 58, ${0.58 * pulse})`);
+    grad.addColorStop(1, `rgba(214, 50, 24, ${0.42 * pulse})`);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 10 + pct * 22;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    // Inner animated dashed trajectory line
+    ctx.strokeStyle = `rgba(255, 232, 175, ${0.85 * pulse})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([16, 10]);
+    ctx.lineDashOffset = clockSec * 140;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Contracting cannon lock-on seal on watchtower
+    const r = 46 - pct * 20;
+    ctx.strokeStyle = PALETTE.vermilionGlow;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(tx, ty, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Boss bow charging orb & arc
+    ctx.strokeStyle = PALETTE.giltBright;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(16, 13, 12, 0.88)';
+    const midX = (sx + tx) * 0.5;
+    const midY = (sy + ty) * 0.5 - 24;
+    ctx.fillRect(midX - 96, midY - 13, 192, 22);
+    ctx.strokeStyle = PALETTE.vermilionGlow;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(midX - 96, midY - 13, 192, 22);
+    ctx.font = 'bold 12px "Songti SC", serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.giltBright;
+    ctx.fillText(`炮击蓄力 ${Math.round(pct * 100)}% · 照定齐射打断!`, midX, midY + 2);
+    ctx.restore();
+  }
+
   private drawVesselTacticalOverlay(ctx: CanvasRenderingContext2D, v: Vessel, clockSec: number): void {
-    const bob = Math.sin(v.bobPhase) * 2.4;
+    const bob = Math.sin(v.bobPhase) * (v.kind === 'boss' ? 1.8 : 2.4);
     ctx.save();
     ctx.translate(v.x, v.y + bob);
 
     const isApparentFriendly = isFriendlyKind(v.kind) || v.disguised;
-    const radius = v.kind === 'barge' ? 44 : 36;
+    const radius = v.kind === 'boss' ? 68 : v.kind === 'barge' ? 44 : 36;
 
     ctx.strokeStyle = isApparentFriendly
       ? 'rgba(107, 194, 139, 0.62)'
-      : 'rgba(242, 100, 58, 0.82)';
-    ctx.lineWidth = 1.5;
+      : v.kind === 'fireship'
+        ? 'rgba(246, 220, 147, 0.9)'
+        : 'rgba(242, 100, 58, 0.84)';
+    ctx.lineWidth = v.kind === 'boss' ? 2.2 : 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.stroke();
+
+    // 「明灯破甲」rotating golden-vermilion diamond reticle (+35% crit dmg & -15% speed)
+    if (isHostileKind(v.kind) && !v.disguised && v.armorBreakSec > 0) {
+      ctx.save();
+      ctx.rotate(clockSec * 1.4);
+      ctx.strokeStyle = PALETTE.giltBright;
+      ctx.lineWidth = 2;
+      const r = radius + 6;
+      for (let i = 0; i < 4; i++) {
+        const a = (Math.PI / 2) * i;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, a - 0.24, a + 0.24);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     if (v.disguised && v.scrutinySec > 0.05) {
       const pct = Math.min(1, v.scrutinySec / 1.05);
@@ -554,13 +746,16 @@ export class InkRenderer {
       ctx.stroke();
     }
 
-    if (v.maxHp > 1) {
-      for (let i = 0; i < v.maxHp; i++) {
-        ctx.fillStyle = i < v.hp ? PALETTE.vermilionGlow : 'rgba(242, 234, 217, 0.2)';
-        ctx.fillRect(-15 + i * 16, -radius - 11, 13, 5);
+    if (v.kind !== 'boss' && v.maxHp > 1.5) {
+      const segments = Math.ceil(v.maxHp / 1.2);
+      const filled = Math.ceil(v.hp / 1.2);
+      const startX = -((segments * 16 - 3) / 2);
+      for (let i = 0; i < segments; i++) {
+        ctx.fillStyle = i < filled ? PALETTE.vermilionGlow : 'rgba(242, 234, 217, 0.2)';
+        ctx.fillRect(startX + i * 16, -radius - 11, 13, 5);
         ctx.strokeStyle = PALETTE.gilt;
         ctx.lineWidth = 0.8;
-        ctx.strokeRect(-15 + i * 16, -radius - 11, 13, 5);
+        ctx.strokeRect(startX + i * 16, -radius - 11, 13, 5);
       }
     }
 
@@ -571,19 +766,37 @@ export class InkRenderer {
           ? '避风渔舟'
           : v.disguised
             ? '疑影民舟?'
-            : v.kind === 'barge'
-              ? '铁甲撞舟'
-              : '倭寇快船';
+            : v.kind === 'boss'
+              ? v.bossPhase === 1
+                ? '黑漆楼船总帅 · 甲'
+                : '黑漆楼船总帅 · 怒'
+              : v.kind === 'fireship'
+                ? '焚城火船'
+                : v.kind === 'stealth'
+                  ? '雾影艨艟'
+                  : v.kind === 'barge'
+                    ? '铁甲撞舟'
+                    : '倭寇哨船';
     ctx.font = 'bold 11.5px "Songti SC", serif';
     ctx.textAlign = 'center';
     const tw = ctx.measureText(tag).width;
-    const ly = -radius - (v.maxHp > 1 ? 18 : 9);
-    ctx.fillStyle = 'rgba(16, 13, 12, 0.82)';
+    const ly = -radius - (v.kind !== 'boss' && v.maxHp > 1.5 ? 18 : 9);
+    ctx.fillStyle = 'rgba(16, 13, 12, 0.84)';
     ctx.fillRect(-tw / 2 - 6, ly - 11, tw + 12, 16);
     ctx.fillStyle = isApparentFriendly ? PALETTE.ivory : PALETTE.vermilionGlow;
     ctx.fillText(tag, 0, ly + 1);
 
-    if (v.bellHoldSec > 0 && isFriendlyKind(v.kind)) {
+    if (isHostileKind(v.kind) && !v.disguised && v.armorBreakSec > 0) {
+      const badge = v.bossStunSec && v.bossStunSec > 0 ? '眩晕 · 破甲+35%' : '破甲 +35%';
+      const bw = ctx.measureText(badge).width;
+      ctx.fillStyle = 'rgba(143, 30, 12, 0.88)';
+      ctx.fillRect(-bw / 2 - 5, radius + 4, bw + 10, 15);
+      ctx.strokeStyle = PALETTE.gilt;
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(-bw / 2 - 5, radius + 4, bw + 10, 15);
+      ctx.fillStyle = PALETTE.giltBright;
+      ctx.fillText(badge, 0, radius + 15);
+    } else if (v.bellHoldSec > 0 && isFriendlyKind(v.kind)) {
       const pulse = 0.68 + 0.32 * Math.sin(clockSec * 9);
       ctx.fillStyle = `rgba(246, 220, 147, ${pulse})`;
       ctx.fillText('听钟暂泊', 0, radius + 16);
@@ -601,6 +814,7 @@ export class InkRenderer {
     ]) {
       const shutter = state.gateShutter[gate.id];
       const isOpen = state.gates[gate.id];
+      const chainActive = state.gateChainLockSec[gate.id] > 0;
 
       ctx.fillStyle = '#382E28';
       ctx.strokeStyle = 'rgba(229, 184, 91, 0.5)';
@@ -613,8 +827,8 @@ export class InkRenderer {
       if (shutter > 0.03) {
         const leafH = 35 * shutter;
         ctx.fillStyle = PALETTE.vermilionDeep;
-        ctx.strokeStyle = PALETTE.gilt;
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = chainActive ? PALETTE.giltBright : PALETTE.gilt;
+        ctx.lineWidth = chainActive ? 2.4 : 1.8;
         ctx.fillRect(WORLD.WALL_X - 10, gate.y - 35, 16, leafH);
         ctx.strokeRect(WORLD.WALL_X - 10, gate.y - 35, 16, leafH);
         ctx.fillRect(WORLD.WALL_X - 10, gate.y + 35 - leafH, 16, leafH);
@@ -627,6 +841,21 @@ export class InkRenderer {
             ctx.arc(WORLD.WALL_X - 2, gate.y + dy, 2.2, 0, Math.PI * 2);
             ctx.fill();
           }
+        }
+
+        // Heavy gilded iron-chain barrier stretched across watergate during chain lock!
+        if (chainActive) {
+          ctx.save();
+          ctx.strokeStyle = PALETTE.giltBright;
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(WORLD.WALL_X + 10, gate.y - 38);
+          ctx.lineTo(WORLD.WALL_X + 16, gate.y);
+          ctx.lineTo(WORLD.WALL_X + 10, gate.y + 38);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
         }
       }
 
@@ -643,15 +872,79 @@ export class InkRenderer {
 
       ctx.font = 'bold 11.5px "Songti SC", serif';
       ctx.textAlign = 'right';
-      const txt = `${gate.label}·${isOpen ? '开闸' : '闭闸'}`;
+      const txt = `${gate.label}·${chainActive ? '铁链断闸' : isOpen ? '开闸' : '闭闸'}`;
       const tw = ctx.measureText(txt).width;
       ctx.fillStyle = 'rgba(16, 13, 12, 0.85)';
       ctx.fillRect(WORLD.WALL_X - 30 - tw - 10, gate.y - 10, tw + 12, 19);
-      ctx.strokeStyle = isOpen ? 'rgba(107, 194, 139, 0.65)' : 'rgba(242, 100, 58, 0.78)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = chainActive
+        ? PALETTE.giltBright
+        : isOpen
+          ? 'rgba(107, 194, 139, 0.65)'
+          : 'rgba(242, 100, 58, 0.78)';
+      ctx.lineWidth = chainActive ? 1.5 : 1;
       ctx.strokeRect(WORLD.WALL_X - 30 - tw - 10, gate.y - 10, tw + 12, 19);
-      ctx.fillStyle = isOpen ? PALETTE.malachiteGlow : PALETTE.vermilionGlow;
+      ctx.fillStyle = chainActive ? PALETTE.giltBright : isOpen ? PALETTE.malachiteGlow : PALETTE.vermilionGlow;
       ctx.fillText(txt, WORLD.WALL_X - 35, gate.y + 4);
+    }
+
+    // Linked Mountain Beacons golden transmission arc (连城烽火金色传讯光弧)
+    if (state.beaconLinkSec > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pulse = 0.72 + 0.28 * Math.sin(clockSec * 14);
+      const drawArc = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number) => {
+        ctx.strokeStyle = `rgba(242, 100, 58, ${0.55 * pulse})`;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 240, 185, ${0.95 * pulse})`;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+
+        // Travelling golden signal beads along the relay arc
+        for (let b = 0; b < 3; b++) {
+          const t = (clockSec * 0.9 + b / 3) % 1;
+          const mt = 1 - t;
+          const bx = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+          const by = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+          ctx.fillStyle = '#FFF7DC';
+          ctx.beginPath();
+          ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      drawArc(
+        WORLD.BEACON_NORTH.x,
+        WORLD.BEACON_NORTH.y,
+        WORLD.TOWER_X - 24,
+        WORLD.NORTH_GATE_Y + 26,
+        WORLD.TOWER_X,
+        WORLD.TOWER_Y
+      );
+      drawArc(
+        WORLD.TOWER_X,
+        WORLD.TOWER_Y,
+        WORLD.TOWER_X - 24,
+        WORLD.SOUTH_GATE_Y - 26,
+        WORLD.BEACON_SOUTH.x,
+        WORLD.BEACON_SOUTH.y
+      );
+      drawArc(
+        WORLD.BEACON_NORTH.x,
+        WORLD.BEACON_NORTH.y,
+        52,
+        WORLD.TOWER_Y,
+        WORLD.BEACON_SOUTH.x,
+        WORLD.BEACON_SOUTH.y
+      );
+      ctx.restore();
     }
 
     if (isImgReady(this.sprites.beacon)) {
@@ -692,11 +985,10 @@ export class InkRenderer {
     ctx.restore();
 
     const towers = [
-      { pos: WORLD.BEACON_NORTH, label: '罗山烽墩' },
-      { pos: WORLD.BEACON_SOUTH, label: '宁村烟墩' },
+      { pos: WORLD.BEACON_NORTH, label: '罗山烽墩', lit: state.northBeaconSec > 0 || state.beaconLinkSec > 0 },
+      { pos: WORLD.BEACON_SOUTH, label: '宁村烟墩', lit: state.southBeaconSec > 0 || state.beaconLinkSec > 0 },
     ];
     for (const t of towers) {
-      const lit = state.beaconActiveSec > 0;
       if (isImgReady(this.sprites.beacon)) {
         ctx.drawImage(this.sprites.beacon, t.pos.x - 34, t.pos.y - 34, 68, 68);
       } else {
@@ -704,7 +996,7 @@ export class InkRenderer {
         ctx.fillRect(t.pos.x - 18, t.pos.y - 18, 36, 36);
       }
 
-      if (lit) {
+      if (t.lit) {
         const flare = 24 + Math.sin(clockSec * 20) * 6;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -723,10 +1015,102 @@ export class InkRenderer {
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(16, 13, 12, 0.84)';
       ctx.fillRect(t.pos.x - 30, t.pos.y + 28, 60, 17);
-      ctx.fillStyle = lit ? PALETTE.giltBright : PALETTE.ivory;
+      ctx.fillStyle = t.lit ? PALETTE.giltBright : PALETTE.ivory;
       ctx.fillText(t.label, t.pos.x, t.pos.y + 41);
     }
 
+    ctx.restore();
+  }
+
+  private drawBossHud(ctx: CanvasRenderingContext2D, state: GameState, clockSec: number): void {
+    const boss = state.vessels.find((v) => v.alive && v.kind === 'boss');
+    if (!boss) return;
+
+    const w = 472;
+    const x = WORLD.WIDTH * 0.5 - w * 0.5 + 48;
+    const y = 84;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(16, 13, 12, 0.92)';
+    ctx.fillRect(x, y, w, 44);
+    ctx.strokeStyle = boss.bossPhase === 2 ? PALETTE.vermilionGlow : PALETTE.gilt;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(x, y, w, 44);
+
+    ctx.font = 'bold 12.5px "Songti SC", serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = PALETTE.giltBright;
+    const phaseLabel =
+      boss.bossPhase === 1 ? '一阶段 · 黑漆护甲板' : '二阶段 · 旗舰本体';
+    ctx.fillText(`总帅旗舰 · 黑漆楼船总帅（${phaseLabel}）`, x + 12, y + 16);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = (boss.bossChargeSec ?? 0) > 0 ? PALETTE.vermilionGlow : PALETTE.ivory;
+    const statusTxt =
+      (boss.bossStunSec ?? 0) > 0
+        ? '蓄力已断 · 眩晕'
+        : (boss.bossChargeSec ?? 0) > 0
+          ? '重炮蓄力中！'
+          : boss.armorBreakSec > 0
+            ? '明灯破甲 +35%'
+            : '以灯照定破甲';
+    ctx.fillText(statusTxt, x + w - 12, y + 16);
+
+    const barX = x + 12;
+    const barW = w - 24;
+    // Phase 2 Core HP bar (vermilion lacquer)
+    const corePct = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
+    ctx.fillStyle = 'rgba(242, 234, 217, 0.14)';
+    ctx.fillRect(barX, y + 24, barW, 11);
+    ctx.fillStyle = PALETTE.vermilion;
+    ctx.fillRect(barX, y + 24, barW * corePct, 11);
+
+    // Phase 1 Armor Plating bar overlaid cleanly in burnished gold leaf
+    const armorPct = Math.max(
+      0,
+      Math.min(1, (boss.bossArmorHp ?? 0) / Math.max(0.01, boss.bossMaxArmorHp ?? 1))
+    );
+    if (armorPct > 0) {
+      const shimmer = 0.88 + 0.12 * Math.sin(clockSec * 10);
+      ctx.fillStyle = `rgba(229, 184, 91, ${shimmer})`;
+      ctx.fillRect(barX, y + 24, barW * armorPct, 11);
+    }
+
+    ctx.strokeStyle = 'rgba(229, 184, 91, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barX, y + 24, barW, 11);
+    ctx.restore();
+  }
+
+  private drawTriumphStamp(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.triumphStampSec <= 0) return;
+    const elapsed = 3.6 - state.triumphStampSec;
+    const pop = elapsed < 0.2 ? 1.85 - (elapsed / 0.2) * 0.85 : 1.0;
+    const alpha = Math.min(1, state.triumphStampSec / 0.75);
+
+    ctx.save();
+    ctx.translate(WORLD.WIDTH * 0.56, WORLD.HEIGHT * 0.48);
+    ctx.scale(pop, pop);
+    ctx.rotate(-0.07);
+    ctx.globalAlpha = alpha;
+
+    ctx.fillStyle = 'rgba(16, 13, 12, 0.9)';
+    ctx.fillRect(-142, -52, 284, 104);
+    ctx.strokeStyle = PALETTE.vermilion;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(-142, -52, 284, 104);
+    ctx.strokeStyle = PALETTE.giltBright;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-133, -43, 266, 86);
+
+    ctx.font = 'bold 34px "Songti SC", "STSong", serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.vermilionGlow;
+    ctx.fillText('永昌凯旋', 0, 2);
+
+    ctx.font = 'bold 14px "Songti SC", "STSong", serif';
+    ctx.fillStyle = PALETTE.giltBright;
+    ctx.fillText('斩灭黑漆楼船总帅 · 海晏河清', 0, 29);
     ctx.restore();
   }
 
@@ -777,14 +1161,17 @@ export class InkRenderer {
       ctx.translate(b.x, b.y);
       ctx.rotate(angle);
 
-      const tailGrad = ctx.createLinearGradient(-44, 0, 10, 0);
+      const tailGrad = ctx.createLinearGradient(-48, 0, 10, 0);
       tailGrad.addColorStop(0, 'rgba(214, 50, 24, 0)');
-      tailGrad.addColorStop(0.55, 'rgba(242, 100, 58, 0.9)');
+      tailGrad.addColorStop(
+        0.55,
+        b.critPowered ? 'rgba(246, 220, 147, 0.96)' : 'rgba(242, 100, 58, 0.9)'
+      );
       tailGrad.addColorStop(1, '#FFF5D6');
       ctx.strokeStyle = tailGrad;
-      ctx.lineWidth = b.dealsDamage ? 3.6 : 2.2;
+      ctx.lineWidth = b.dealsDamage ? (b.critPowered ? 4.4 : 3.6) : 2.2;
       ctx.beginPath();
-      ctx.moveTo(-44, 0);
+      ctx.moveTo(-48, 0);
       ctx.lineTo(12, 0);
       ctx.stroke();
 
@@ -838,10 +1225,40 @@ export class InkRenderer {
 
   private drawCallouts(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.save();
-    ctx.font = 'bold 14.5px "Songti SC", "STSong", serif';
     ctx.textAlign = 'center';
     for (const c of state.callouts) {
       const alpha = Math.min(1, c.ttl / (c.maxTtl * 0.45));
+      if (c.stamp) {
+        // Carved Ming woodblock vermilion/gilt seal stamp with crisp spring pop-in!
+        const age = c.maxTtl - c.ttl;
+        const scale = age < 0.14 ? 1.55 - (age / 0.14) * 0.55 : 1.0;
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(scale, scale);
+        ctx.rotate(-0.05);
+        ctx.globalAlpha = alpha;
+        ctx.font = 'bold 17px "Songti SC", "STSong", serif';
+        const tw = ctx.measureText(c.text).width;
+        const padX = 12;
+        const boxW = tw + padX * 2;
+        const boxH = 28;
+
+        ctx.fillStyle = c.tone === 'vermilion' ? '#8F1E0C' : 'rgba(18, 13, 11, 0.94)';
+        ctx.fillRect(-boxW / 2, -boxH / 2 - 4, boxW, boxH);
+        ctx.strokeStyle = c.tone === 'vermilion' ? PALETTE.giltBright : PALETTE.vermilionGlow;
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(-boxW / 2, -boxH / 2 - 4, boxW, boxH);
+        ctx.strokeStyle = 'rgba(242, 234, 217, 0.32)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(-boxW / 2 + 3, -boxH / 2 - 1, boxW - 6, boxH - 6);
+
+        ctx.fillStyle = c.tone === 'vermilion' ? PALETTE.ivory : PALETTE.giltBright;
+        ctx.fillText(c.text, 0, 2);
+        ctx.restore();
+        continue;
+      }
+
+      ctx.font = 'bold 14.5px "Songti SC", "STSong", serif';
       const color =
         c.tone === 'pine'
           ? `rgba(107, 194, 139, ${alpha})`

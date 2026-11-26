@@ -14,7 +14,7 @@ import {
 import { CAMPAIGN_STAGES, ENDLESS_STAGE, getStageById } from './core/levels';
 import { WORLD, type GamePhase, type GameState } from './core/types';
 import { InkRenderer } from './render/inkCanvas';
-import { Soundscape } from './audio/soundscape';
+import { Soundscape, type MusicThreatLevel } from './audio/soundscape';
 
 interface DesktopBridge {
   quit?: () => void;
@@ -29,6 +29,7 @@ declare global {
 }
 
 const BEST_ENDLESS_KEY = 'yongchang_beacon_best_endless_v1';
+const STAGE_STARS_KEY = 'yongchang_beacon_stage_stars_v4';
 
 function mustGet<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -41,6 +42,11 @@ function formatClock(sec: number): string {
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
   return `${mm}:${ss}`;
+}
+
+function formatStars(stars: number): string {
+  const clamped = Math.max(0, Math.min(3, Math.round(stars)));
+  return '★'.repeat(clamped) + '☆'.repeat(3 - clamped);
 }
 
 function loadBestEndless(): number {
@@ -60,6 +66,31 @@ function saveBestEndless(score: number): number {
     // Storage unavailable in restricted frames
   }
   return best;
+}
+
+function loadStageStars(): Record<number, number> {
+  try {
+    const raw = window.localStorage.getItem(STAGE_STARS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    const out: Record<number, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      out[Number(k)] = Math.max(0, Math.min(3, Number(v) || 0));
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveStageStars(stageId: number, stars: number): void {
+  const map = loadStageStars();
+  map[stageId] = Math.max(map[stageId] ?? 0, Math.max(0, Math.min(3, stars)));
+  try {
+    window.localStorage.setItem(STAGE_STARS_KEY, JSON.stringify(map));
+  } catch {
+    // Storage unavailable in restricted frames
+  }
 }
 
 // Progressive fallback for closedby="any" on browsers without native HTMLDialogElement.closedBy
@@ -111,6 +142,8 @@ function bootstrap(): void {
   const valSaved = mustGet<HTMLElement>('val-saved');
   const valDefeated = mustGet<HTMLElement>('val-defeated');
   const valTimer = mustGet<HTMLElement>('val-timer');
+  const pillCombo = mustGet<HTMLElement>('pill-combo');
+  const valCombo = mustGet<HTMLElement>('val-combo');
   const lblBestEndless = mustGet<HTMLElement>('lbl-best-endless');
 
   const cmdBeam = mustGet<HTMLButtonElement>('cmd-beam');
@@ -127,6 +160,7 @@ function bootstrap(): void {
   const lblBell = mustGet<HTMLElement>('lbl-bell');
   const cmdBeacon = mustGet<HTMLButtonElement>('cmd-beacon');
   const lblBeacon = mustGet<HTMLElement>('lbl-beacon');
+  const lblBeaconSub = mustGet<HTMLElement>('lbl-beacon-sub');
 
   const btnMute = mustGet<HTMLButtonElement>('btn-mute');
   const btnCodex = mustGet<HTMLButtonElement>('btn-codex');
@@ -167,14 +201,19 @@ function bootstrap(): void {
   }
 
   function renderChapterChips(): void {
+    const starMap = loadStageStars();
     chapterList.innerHTML = '';
     for (const stage of CAMPAIGN_STAGES) {
+      const earned = starMap[stage.id] ?? 0;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `chapter-chip${stage.id === selectedChapterId ? ' is-selected' : ''}`;
       btn.dataset.stageId = String(stage.id);
       btn.innerHTML = `
-        <span class="chapter-chip-num">第${stage.sealChar}关</span>
+        <div class="chapter-chip-head">
+          <span class="chapter-chip-num">第${stage.sealChar}关</span>
+          <span class="chapter-chip-stars" aria-label="星级 ${earned}/3">${formatStars(earned)}</span>
+        </div>
         <strong class="chapter-chip-name">${stage.title}</strong>
         <span class="chapter-chip-meta">${stage.subtitle}</span>
       `;
@@ -220,10 +259,14 @@ function bootstrap(): void {
     if (state.stage.endless) {
       saveBestEndless(state.score);
       refreshBestEndlessLabel();
+    } else if (isVictory) {
+      saveStageStars(state.stage.id, state.stars);
+      renderChapterChips();
     }
 
+    const starRibbon = state.stage.endless ? '' : ` · ${formatStars(state.stars)}`;
     stageDialogEyebrow.textContent = isVictory
-      ? `天明守安 · 永昌碑评【${state.sealRank}等】`
+      ? `天明守安 · 永昌碑评【${state.sealRank}等】${starRibbon}`
       : state.stage.endless
         ? '无尽守潮 · 刻碑结榜'
         : '城灯暂黯 · 守夜未竟';
@@ -239,15 +282,15 @@ function bootstrap(): void {
     stageDialogStats.hidden = false;
     stageDialogStats.innerHTML = `
       <div class="stat-box"><span>归航入港</span><strong>${state.savedCount} 舟</strong></div>
-      <div class="stat-box"><span>击退倭船</span><strong>${state.defeatedCount} 艘</strong></div>
-      <div class="stat-box"><span>城防余量</span><strong>${Math.round(state.fortressHp)}</strong></div>
+      <div class="stat-box"><span>击沉倭舰</span><strong>${state.defeatedCount} 艘</strong></div>
+      <div class="stat-box"><span>最高连击</span><strong>${state.maxCombo} 连 (${state.comboMultiplier.toFixed(2)}×)</strong></div>
       <div class="stat-box"><span>守夜功绩</span><strong>${state.score}</strong></div>
     `;
     stageDialogTip.textContent = isVictory
       ? state.stage.id < CAMPAIGN_STAGES.length
         ? '东海曙光已现，可续守下一更夜，或随时挑战无尽守潮模式。'
-        : '五夜长守圆满！现可开启无尽守潮模式，挑战更高永昌守夜碑录。'
-      : '提示：商船近礁时务必明灯护航；遇铁甲撞舟与伪灯疑兵，请善用「闭闸 + 警钟 + 罗山传烽」。';
+        : '五夜长守与斩灭黑漆楼船总帅圆满功成！现可开启无尽守潮模式挑战最高石录。'
+      : '提示：雾影艨艟须先以铜镜照出显形；焚城火船可明灯破甲点杀或按 1/2 铁链断闸无伤截断；第 5 关总帅蓄力时齐射或点烽即可打断！';
 
     if (isVictory && !state.stage.endless) {
       stageDialogPrimary.textContent =
@@ -413,7 +456,7 @@ function bootstrap(): void {
     igniteBeacon(state);
   });
 
-  // Canvas pointer & touch aiming/firing/gate clicking
+  // Canvas pointer & touch aiming/firing/gate/beacon clicking
   function clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -439,7 +482,6 @@ function bootstrap(): void {
       return;
     }
 
-    // Direct click/tap on North or South Watergate toggles the sluice!
     if (pt.x <= WORLD.WALL_X + 38) {
       if (Math.abs(pt.y - WORLD.NORTH_GATE_Y) <= 58) {
         toggleWatergate(state, 'north');
@@ -449,8 +491,12 @@ function bootstrap(): void {
         toggleWatergate(state, 'south');
         return;
       }
-      if (Math.hypot(pt.x - WORLD.BEACON_NORTH.x, pt.y - WORLD.BEACON_NORTH.y) <= 46) {
-        igniteBeacon(state);
+      if (Math.hypot(pt.x - WORLD.BEACON_NORTH.x, pt.y - WORLD.BEACON_NORTH.y) <= 48) {
+        igniteBeacon(state, 'north');
+        return;
+      }
+      if (Math.hypot(pt.x - WORLD.BEACON_SOUTH.x, pt.y - WORLD.BEACON_SOUTH.y) <= 48) {
+        igniteBeacon(state, 'south');
         return;
       }
     }
@@ -462,7 +508,10 @@ function bootstrap(): void {
 
   // Keyboard controls
   window.addEventListener('keydown', (e) => {
-    if (e.repeat && ['KeyQ', 'Digit1', 'Digit2', 'KeyF', 'KeyR', 'KeyE', 'KeyM', 'Space', 'KeyP'].includes(e.code)) {
+    if (
+      e.repeat &&
+      ['KeyQ', 'Digit1', 'Digit2', 'KeyF', 'KeyR', 'KeyE', 'KeyM', 'Space', 'KeyP'].includes(e.code)
+    ) {
       return;
     }
     heldKeys.add(e.code);
@@ -553,12 +602,12 @@ function bootstrap(): void {
     hudStageTitle.textContent = state.stage.title;
     hudStageSub.textContent = state.stage.subtitle;
 
-    const hpPct = Math.max(0, Math.min(100, (state.fortressHp / state.maxFortressHp) * 100));
-    barFortress.style.width = `${hpPct}%`;
+    const hpRatio = Math.max(0, Math.min(1, state.fortressHp / state.maxFortressHp));
+    barFortress.style.transform = `scaleX(${hpRatio.toFixed(4)})`;
     valFortress.textContent = String(Math.round(state.fortressHp));
 
-    const oilPct = Math.max(0, Math.min(100, (state.oil / state.maxOil) * 100));
-    barOil.style.width = `${oilPct}%`;
+    const oilRatio = Math.max(0, Math.min(1, state.oil / state.maxOil));
+    barOil.style.transform = `scaleX(${oilRatio.toFixed(4)})`;
     valOil.textContent = String(Math.round(state.oil));
 
     valSaved.textContent = state.stage.endless
@@ -566,17 +615,35 @@ function bootstrap(): void {
       : `${state.savedCount} / ${state.stage.minSaved}`;
     valDefeated.textContent = String(state.defeatedCount);
     valTimer.textContent = formatClock(state.remainingSec);
+
+    if (state.comboCount >= 2) {
+      pillCombo.hidden = false;
+      valCombo.textContent = `${state.comboCount}连 ×${state.comboMultiplier.toFixed(2)}`;
+    } else {
+      pillCombo.hidden = true;
+    }
+
     hudGuideText.textContent = state.guideMessage;
 
     // Order cards state
     lblBeamMode.textContent = state.beamMode === 'wide' ? '广照全湾' : '聚光远望';
-    lblBeamCost.textContent = state.beamMode === 'wide' ? '高耗油 · 宽扇照护' : '低耗油 · 远距穿透';
+    lblBeamCost.textContent = state.beamMode === 'wide' ? '破甲宽扫 · 高耗油' : '明灯破甲+35% · 省油';
 
-    lblGateNorth.textContent = state.gates.north ? '开闸' : '闭闸';
+    lblGateNorth.textContent =
+      state.gateChainLockSec.north > 0
+        ? '铁链断闸'
+        : state.gates.north
+          ? '开闸'
+          : '闭闸';
     cmdGateNorth.classList.toggle('order-open', state.gates.north);
     cmdGateNorth.classList.toggle('order-closed', !state.gates.north);
 
-    lblGateSouth.textContent = state.gates.south ? '开闸' : '闭闸';
+    lblGateSouth.textContent =
+      state.gateChainLockSec.south > 0
+        ? '铁链断闸'
+        : state.gates.south
+          ? '开闸'
+          : '闭闸';
     cmdGateSouth.classList.toggle('order-open', state.gates.south);
     cmdGateSouth.classList.toggle('order-closed', !state.gates.south);
 
@@ -585,23 +652,35 @@ function bootstrap(): void {
         ? `${state.crossbowCooldown.toFixed(1)}s`
         : `${state.arrows}/${state.maxArrows} 箭`;
     lblCrossbowSub.textContent =
-      state.arrows > 0 ? '仅射明灯所照敌船' : '弩匣自动补箭中…';
+      state.beaconLinkSec > 0
+        ? '烽火连城 · 极速齐射!'
+        : state.arrows > 0
+          ? '照定破甲 +35% 暴伤'
+          : '弩匣自动补箭中…';
     cmdCrossbow.classList.toggle('is-cooling', state.crossbowCooldown > 0 || state.arrows <= 0);
 
     lblBell.textContent =
       state.bellCooldownSec > 0 ? `${Math.ceil(state.bellCooldownSec)}s` : '可鸣';
     cmdBell.classList.toggle('is-cooling', state.bellCooldownSec > 0);
 
-    lblBeacon.textContent =
-      state.beaconActiveSec > 0
-        ? `燃烽 ${Math.ceil(state.beaconActiveSec)}s`
-        : state.beaconCooldownSec > 0
-          ? `蓄火 ${Math.ceil(state.beaconCooldownSec)}s`
-          : '耗22油';
-    cmdBeacon.classList.toggle(
-      'is-cooling',
-      state.beaconCooldownSec > 0 || state.oil < 22
-    );
+    const oneBeaconLit = (state.northBeaconSec > 0) !== (state.southBeaconSec > 0);
+    if (state.beaconLinkSec > 0) {
+      lblBeacon.textContent = `连城 ${Math.ceil(state.beaconLinkSec)}s`;
+      lblBeaconSub.textContent = '双墩光弧 · 射速冷却倍增';
+      cmdBeacon.classList.remove('is-cooling');
+    } else if (oneBeaconLit) {
+      lblBeacon.textContent = '再按E连城(14油)';
+      lblBeaconSub.textContent = '续点对岸烟墩激金色光弧';
+      cmdBeacon.classList.toggle('is-cooling', state.oil < 14);
+    } else if (state.beaconCooldownSec > 0) {
+      lblBeacon.textContent = `蓄火 ${Math.ceil(state.beaconCooldownSec)}s`;
+      lblBeaconSub.textContent = '双墩燃烽 · 焚雾破甲';
+      cmdBeacon.classList.add('is-cooling');
+    } else {
+      lblBeacon.textContent = '耗18油';
+      lblBeaconSub.textContent = '连按 E 启「烽火连城」';
+      cmdBeacon.classList.toggle('is-cooling', state.oil < 18);
+    }
   }
 
   let lastTs = performance.now();
@@ -613,10 +692,10 @@ function bootstrap(): void {
     clockSec += dt;
 
     if (state.phase === 'title') {
-      // Gently sweep copper mirror across live nocturnal harbor behind title overlay
       state.beamAngle = Math.sin(clockSec * 0.48) * 0.52;
       state.targetBeamAngle = state.beamAngle;
       state.beaconActiveSec = 1.5;
+      state.northBeaconSec = 1.5;
     } else if (state.phase === 'playing') {
       if (heldKeys.has('ArrowUp') || heldKeys.has('KeyW')) {
         nudgeAimAngle(state, -1.35 * dt);
@@ -632,7 +711,12 @@ function bootstrap(): void {
         audio.handleEvent(ev);
       }
       const hostileRatio = Math.min(1, state.vessels.length / 4);
-      audio.tickMusic(dt, hostileRatio, state.stage.hasStorm);
+      const threat: MusicThreatLevel = state.vessels.some((v) => v.alive && v.kind === 'boss')
+        ? 'boss'
+        : state.vessels.some((v) => v.alive && v.kind === 'fireship')
+          ? 'fireship'
+          : 'normal';
+      audio.tickMusic(dt, hostileRatio, state.stage.hasStorm, threat);
 
       const nextPhase = getPhase(state);
       if ((nextPhase === 'victory' || nextPhase === 'defeat') && !resultModalShown) {

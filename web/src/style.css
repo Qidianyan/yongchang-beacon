@@ -29,6 +29,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100dvh;
+  overflow-x: clip;
   background: var(--lacquer);
   color: var(--ivory);
   font-family: var(--font-sans);
@@ -46,7 +47,7 @@ body {
 
 .stage-frame {
   position: relative;
-  width: min(100vw, calc(100dvh * 16 / 9));
+  width: min(100%, calc(100dvh * 16 / 9));
   aspect-ratio: 16 / 9;
   max-height: 100dvh;
   background: var(--lacquer);
@@ -159,7 +160,8 @@ body {
 .meter-fill {
   height: 100%;
   width: 100%;
-  transition: width 0.14s linear;
+  transform-origin: left center;
+  transition: transform 0.14s linear;
 }
 
 .meter-vermilion {
@@ -538,12 +540,36 @@ body {
   box-shadow: inset 0 0 0 1px rgba(229, 184, 91, 0.45), 0 6px 20px rgba(214, 50, 24, 0.3);
 }
 
+.chapter-chip-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .chapter-chip-num {
   font-family: var(--font-serif);
   font-size: 11px;
   color: var(--gilt);
   font-weight: 700;
   letter-spacing: 0.08em;
+}
+
+.chapter-chip-stars {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--gilt);
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-combo {
+  border-color: rgba(242, 100, 58, 0.72) !important;
+  background: rgba(143, 30, 12, 0.45) !important;
+}
+
+.metric-combo[hidden] {
+  display: none !important;
 }
 
 .chapter-chip-name {
@@ -785,6 +811,17 @@ dialog::backdrop {
   color: rgba(242, 234, 217, 0.85);
 }
 
+h1,
+h2 {
+  text-wrap: balance;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
 @media (max-width: 960px) {
   .hud-bottom {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -794,5 +831,57 @@ dialog::backdrop {
   }
   .codex-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .title-overlay {
+    position: fixed;
+    inset: 0;
+    overflow-y: auto;
+    align-items: flex-start;
+    padding: 20px 16px 28px;
+  }
+  .title-cinema {
+    max-width: 100%;
+    padding: 0;
+    gap: 12px;
+  }
+  .game-title {
+    font-size: 34px;
+  }
+  .game-subtitle {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+  .vermilion-chop {
+    width: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+  .title-lead {
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .chapter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost {
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title-bg-art {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }

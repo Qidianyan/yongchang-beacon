@@ -1,6 +1,15 @@
 export type BeamMode = 'narrow' | 'wide';
 export type GateId = 'north' | 'south';
-export type VesselKind = 'merchant' | 'fisher' | 'raider' | 'decoy' | 'barge';
+export type BeaconId = 'north' | 'south';
+export type VesselKind =
+  | 'merchant'
+  | 'fisher'
+  | 'raider'
+  | 'decoy'
+  | 'barge'
+  | 'stealth'
+  | 'fireship'
+  | 'boss';
 export type GamePhase = 'title' | 'briefing' | 'playing' | 'paused' | 'victory' | 'defeat';
 export type TideLane = 'calm' | 'north' | 'south';
 
@@ -53,6 +62,12 @@ export interface Vessel {
   maxHp: number;
   /** True for decoy until scrutinized by beam, beacon fire, or bell */
   disguised: boolean;
+  /** True for stealth ships while cloaked in dark fog (immune to crossbow lock) */
+  stealthed: boolean;
+  /** Time continuously outside light beam; stealth ships re-cloak after 1.2s */
+  unlitSec: number;
+  /** Remaining duration of Beacon Armor-Break mark (+35% crit dmg & -15% speed) */
+  armorBreakSec: number;
   /** True once lit by beam or beacon */
   revealed: boolean;
   /** Currently inside beam or beacon fire */
@@ -69,6 +84,15 @@ export interface Vessel {
   hitFlashSec: number;
   wake: Array<{ x: number; y: number }>;
   alive: boolean;
+  /** Multi-phase Stage 5 Flagship Boss state */
+  bossPhase?: 1 | 2;
+  bossArmorHp?: number;
+  bossMaxArmorHp?: number;
+  bossChargeSec?: number;
+  bossChargeDuration?: number;
+  bossAttackCd?: number;
+  bossStunSec?: number;
+  bossTargetY?: number;
 }
 
 export interface CrossbowBolt {
@@ -84,6 +108,8 @@ export interface CrossbowBolt {
   speed: number;
   /** Only primary bolt deals damage; cosmetic salvo bolts add dramatic volley feel */
   dealsDamage: boolean;
+  /** Whether the target carried Beacon Armor-Break when fired (or on impact) */
+  critPowered: boolean;
 }
 
 export interface FloatingCallout {
@@ -94,6 +120,8 @@ export interface FloatingCallout {
   tone: 'pine' | 'vermilion' | 'gilt' | 'paper';
   ttl: number;
   maxTtl: number;
+  /** Render as carved vermilion/gilt woodblock seal stamp */
+  stamp?: boolean;
 }
 
 export interface EmberParticle {
@@ -114,6 +142,15 @@ export interface AudioEvent {
     | 'crossbow_fire'
     | 'enemy_hit'
     | 'enemy_sunk'
+    | 'armor_break'
+    | 'chain_block'
+    | 'beacon_link'
+    | 'fireship_alert'
+    | 'boss_spawn'
+    | 'boss_charge'
+    | 'boss_interrupt'
+    | 'boss_phase2'
+    | 'boss_defeat'
     | 'friendly_saved'
     | 'friendly_harmed'
     | 'beacon_ignite'
@@ -139,14 +176,21 @@ export interface GameState {
   gates: Record<GateId, boolean>;
   /** Smooth sluice gate shutter animation: 0 = open, 1 = closed */
   gateShutter: Record<GateId, number>;
+  /** Active iron-chain slam window per watergate (intercepts fireships cleanly) */
+  gateChainLockSec: Record<GateId, number>;
+  /** Cooldown before next zero-damage iron-chain slam on that watergate */
+  gateChainCd: Record<GateId, number>;
   /** Remaining crossbow volley charges */
   arrows: number;
   maxArrows: number;
   arrowRegenTimer: number;
   crossbowCooldown: number;
-  /** Ro-Shan mountain beacon relay state */
+  /** Dual mountain beacon relay state (Ro-Shan North + Ningcun South -> Linked Beacon Arc) */
   beaconActiveSec: number;
   beaconCooldownSec: number;
+  northBeaconSec: number;
+  southBeaconSec: number;
+  beaconLinkSec: number;
   beaconWaveRadius: number;
   beaconWaveActive: boolean;
   /** Huanhai bronze alarm bell state */
@@ -156,12 +200,23 @@ export interface GameState {
   /** Dynamic tide */
   tideLane: TideLane;
   tideSwitchTimer: number;
-  /** Score & statistics */
+  /** Score, combo & star statistics */
   score: number;
+  comboCount: number;
+  maxCombo: number;
+  comboTimerSec: number;
+  comboMultiplier: number;
+  stars: 0 | 1 | 2 | 3;
   savedCount: number;
   defeatedCount: number;
   friendlyLost: number;
   decoysUnmasked: number;
+  bossInterruptCount: number;
+  chainBlocksCount: number;
+  bossSpawned: boolean;
+  bossDefeated: boolean;
+  /** Full-screen vermilion triumph seal stamp timer after defeating Stage 5 Boss */
+  triumphStampSec: number;
   endlessWaveIndex: number;
   nextEndlessSpawnSec: number;
   nextSpawnIdx: number;
@@ -173,7 +228,11 @@ export interface GameState {
   pendingAudio: AudioEvent[];
   guideMessage: string;
   screenShakeSec: number;
+  shakeDirX: number;
+  shakeDirY: number;
   hitStopSec: number;
+  lastHitDamage: number;
+  lastHitCrit: boolean;
   sealRank: '甲' | '乙' | '丙' | '失';
 }
 

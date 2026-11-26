@@ -1,5 +1,6 @@
 import {
   WORLD,
+  type BeaconId,
   type BeamMode,
   type GameState,
   type GateId,
@@ -8,8 +9,15 @@ import {
   type VesselKind,
 } from './types';
 
+export const ARMOR_BREAK_DMG_MULT = 1.35;
+export const ARMOR_BREAK_SLOW_MULT = 0.85;
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function roundHp(v: number): number {
+  return Math.round(v * 100) / 100;
 }
 
 export function isFriendlyKind(kind: VesselKind): boolean {
@@ -51,12 +59,17 @@ export function createGameState(stage: StageConfig): GameState {
     beamMode: 'narrow',
     gates: { north: true, south: true },
     gateShutter: { north: 0, south: 0 },
+    gateChainLockSec: { north: 0, south: 0 },
+    gateChainCd: { north: 0, south: 0 },
     arrows: 6,
     maxArrows: 6,
     arrowRegenTimer: 0,
     crossbowCooldown: 0,
     beaconActiveSec: 0,
     beaconCooldownSec: 0,
+    northBeaconSec: 0,
+    southBeaconSec: 0,
+    beaconLinkSec: 0,
     beaconWaveRadius: 0,
     beaconWaveActive: false,
     bellCooldownSec: 0,
@@ -65,10 +78,20 @@ export function createGameState(stage: StageConfig): GameState {
     tideLane: stage.hasTides ? 'north' : 'calm',
     tideSwitchTimer: 16,
     score: 0,
+    comboCount: 0,
+    maxCombo: 0,
+    comboTimerSec: 0,
+    comboMultiplier: 1,
+    stars: 0,
     savedCount: 0,
     defeatedCount: 0,
     friendlyLost: 0,
     decoysUnmasked: 0,
+    bossInterruptCount: 0,
+    chainBlocksCount: 0,
+    bossSpawned: false,
+    bossDefeated: false,
+    triumphStampSec: 0,
     endlessWaveIndex: 0,
     nextEndlessSpawnSec: 1.8,
     nextSpawnIdx: 0,
@@ -80,12 +103,38 @@ export function createGameState(stage: StageConfig): GameState {
     pendingAudio: [],
     guideMessage:
       stage.id === 1
-        ? '移动光标或方向键转动铜镜灯台，照亮迷雾中来船。'
-        : `${stage.title}：点烽望归舟，闭闸御倭寇。`,
+        ? '移动光标或方向键转动铜镜灯台，照亮迷雾中来船触发明灯破甲。'
+        : `${stage.title}：点烽望归舟，明灯破甲御倭寇。`,
     screenShakeSec: 0,
+    shakeDirX: 0,
+    shakeDirY: 0,
     hitStopSec: 0,
+    lastHitDamage: 0,
+    lastHitCrit: false,
     sealRank: '甲',
   };
+}
+
+function triggerShake(state: GameState, duration: number, dirX = 0, dirY = 0): void {
+  state.screenShakeSec = Math.max(state.screenShakeSec, duration);
+  state.shakeDirX = dirX;
+  state.shakeDirY = dirY;
+}
+
+function bumpCombo(state: GameState, basePoints: number): number {
+  state.comboCount += 1;
+  state.maxCombo = Math.max(state.maxCombo, state.comboCount);
+  state.comboTimerSec = 9.0;
+  state.comboMultiplier = Math.min(3.0, 1 + Math.floor(state.comboCount / 2) * 0.25);
+  const gained = Math.round(basePoints * state.comboMultiplier);
+  state.score += gained;
+  return gained;
+}
+
+function resetCombo(state: GameState): void {
+  state.comboCount = 0;
+  state.comboTimerSec = 0;
+  state.comboMultiplier = 1;
 }
 
 function addCallout(
@@ -93,16 +142,28 @@ function addCallout(
   x: number,
   y: number,
   text: string,
-  tone: 'pine' | 'vermilion' | 'gilt' | 'paper'
+  tone: 'pine' | 'vermilion' | 'gilt' | 'paper',
+  stamp = false
 ): void {
+  const cx = clamp(x, 120, WORLD.WIDTH - 120);
+  let cy = clamp(y, 146, WORLD.HEIGHT - 96);
+  // Anti-overlap de-stacking so simultaneous woodblock stamps stay razor-legible
+  for (let tries = 0; tries < 4; tries++) {
+    const collides = state.callouts.some(
+      (c) => Math.abs(c.x - cx) < 165 && Math.abs(c.y - cy) < 30
+    );
+    if (!collides) break;
+    cy = clamp(cy + 32, 146, WORLD.HEIGHT - 96);
+  }
   state.callouts.push({
     id: state.nextEntityId++,
-    x,
-    y,
+    x: cx,
+    y: cy,
     text,
     tone,
-    ttl: 1.8,
-    maxTtl: 1.8,
+    ttl: stamp ? 1.55 : 1.8,
+    maxTtl: stamp ? 1.55 : 1.8,
+    stamp,
   });
 }
 
@@ -136,26 +197,37 @@ export function spawnVessel(
   speedMul = 1,
   yOffset = 0
 ): Vessel {
-  const baseY = lane === 'north' ? WORLD.NORTH_GATE_Y : WORLD.SOUTH_GATE_Y;
+  const baseY = kind === 'boss' ? WORLD.TOWER_Y : lane === 'north' ? WORLD.NORTH_GATE_Y : WORLD.SOUTH_GATE_Y;
   const speedMap: Record<VesselKind, number> = {
     merchant: 58,
     fisher: 68,
-    raider: 84,
+    raider: 86,
     decoy: 65,
     barge: 52,
+    stealth: 70,
+    fireship: 96,
+    boss: 36,
   };
+  // Under 明灯破甲 (+35% crit dmg = 1.35):
+  // - raider/decoy (1.0): 1-shot sink
+  // - stealth/fireship (1.35): 1-shot ONLY when Armor-Broken (+35% crit!)
+  // - barge (2.35): Shot 1 leaves exact 1.0 HP (2.35 - 1.35 = 1), Shot 2 sinks cleanly
+  // - boss: Phase 1 Armor 4.05 (3 crit salvos) + Phase 2 Core 5.4 (4 crit salvos)
   const hpMap: Record<VesselKind, number> = {
     merchant: 1,
     fisher: 1,
     raider: 1,
     decoy: 1,
-    barge: 2,
+    barge: 2.35,
+    stealth: 1.35,
+    fireship: 1.35,
+    boss: 5.4,
   };
   const vessel: Vessel = {
     id: state.nextEntityId++,
     kind,
     lane,
-    x: WORLD.WIDTH + 38,
+    x: kind === 'boss' ? WORLD.WIDTH + 58 : WORLD.WIDTH + 38,
     y: clamp(baseY + yOffset, 120, WORLD.HEIGHT - 120),
     vx: -speedMap[kind] * speedMul,
     vy: 0,
@@ -164,7 +236,10 @@ export function spawnVessel(
     hp: hpMap[kind],
     maxHp: hpMap[kind],
     disguised: kind === 'decoy',
-    revealed: false,
+    stealthed: kind === 'stealth',
+    unlitSec: 0,
+    armorBreakSec: 0,
+    revealed: kind === 'boss',
     litNow: false,
     scrutinySec: 0,
     bellHoldSec: 0,
@@ -174,8 +249,30 @@ export function spawnVessel(
     hitFlashSec: 0,
     wake: [],
     alive: true,
+    ...(kind === 'boss'
+      ? {
+          bossPhase: 1 as const,
+          bossArmorHp: 4.05,
+          bossMaxArmorHp: 4.05,
+          bossChargeSec: 0,
+          bossChargeDuration: 3.6,
+          bossAttackCd: 5.2,
+          bossStunSec: 0,
+          bossTargetY: WORLD.TOWER_Y,
+        }
+      : {}),
   };
   state.vessels.push(vessel);
+
+  if (kind === 'fireship') {
+    state.pendingAudio.push({ type: 'fireship_alert' });
+    addCallout(state, WORLD.WIDTH - 160, vessel.y - 24, '焚城火船逼近！', 'vermilion', true);
+  } else if (kind === 'boss') {
+    state.bossSpawned = true;
+    state.pendingAudio.push({ type: 'boss_spawn' });
+    triggerShake(state, 0.34, -1, 0);
+    addCallout(state, WORLD.WIDTH * 0.56, 174, '黑漆楼船总帅来袭！', 'vermilion', true);
+  }
   return vessel;
 }
 
@@ -211,47 +308,165 @@ export function toggleWatergate(state: GameState, gate: GateId): boolean {
   const isOpen = state.gates[gate];
   const gy = gate === 'north' ? WORLD.NORTH_GATE_Y : WORLD.SOUTH_GATE_Y;
   state.pendingAudio.push({ type: 'gate_toggle' });
-  state.screenShakeSec = Math.max(state.screenShakeSec, 0.1);
-  // Water splash burst when heavy iron-wood sluice slams into canal or lifts
+  triggerShake(state, 0.11, isOpen ? 0 : -0.6, 0.4);
   addBurstParticles(state, WORLD.WALL_X + 6, gy - 14, 10, 'foam');
   addBurstParticles(state, WORLD.WALL_X + 6, gy + 14, 10, 'foam');
-  addCallout(
-    state,
-    WORLD.WALL_X + 34,
-    gy - 22,
-    `${gate === 'north' ? '上河' : '下河'}水门 · ${isOpen ? '开闸通航' : '闭闸断流'}`,
-    isOpen ? 'pine' : 'vermilion'
-  );
+
+  if (!isOpen && state.gateChainCd[gate] <= 0) {
+    // Deploy timed Iron-Chain Sluice Lock against Fireships & Raiders
+    state.gateChainLockSec[gate] = 3.8;
+    state.gateChainCd[gate] = 5.5;
+    addBurstParticles(state, WORLD.WALL_X + 12, gy, 10, 'gilt');
+    addCallout(
+      state,
+      WORLD.WALL_X + 58,
+      gy - 22,
+      `${gate === 'north' ? '上河' : '下河'} · 铁链断闸!`,
+      'vermilion',
+      true
+    );
+  } else {
+    if (isOpen) {
+      state.gateChainLockSec[gate] = 0;
+    }
+    addCallout(
+      state,
+      WORLD.WALL_X + 34,
+      gy - 22,
+      `${gate === 'north' ? '上河' : '下河'}水门 · ${isOpen ? '开闸通航' : '闭闸断流'}`,
+      isOpen ? 'pine' : 'vermilion'
+    );
+  }
   return isOpen;
 }
 
-export function igniteBeacon(state: GameState): boolean {
-  const cost = 22;
+function interruptBossCharge(state: GameState, boss: Vessel, source: 'salvo' | 'beacon'): void {
+  if (!boss.bossChargeSec || boss.bossChargeSec <= 0) return;
+  boss.bossChargeSec = 0;
+  boss.bossStunSec = 2.4;
+  boss.bossAttackCd = boss.bossPhase === 2 ? 7.6 : 9.6;
+  boss.hitFlashSec = 0.35;
+  state.bossInterruptCount += 1;
+  state.oil = Math.min(state.maxOil, state.oil + 10);
+  bumpCombo(state, 300);
+  state.hitStopSec = Math.max(state.hitStopSec, 0.08);
+  triggerShake(state, 0.28, 1, -0.3);
+  state.pendingAudio.push({ type: 'boss_interrupt' });
+  addBurstParticles(state, boss.x - 18, boss.y, 24, 'gilt');
+  addBurstParticles(state, boss.x - 18, boss.y, 16, 'vermilion');
+  addCallout(
+    state,
+    boss.x,
+    boss.y - 102,
+    source === 'beacon' ? '烽火截断蓄力!' : '截断蓄力!',
+    'gilt',
+    true
+  );
+}
+
+export function igniteBeacon(state: GameState, which?: BeaconId): boolean {
+  const northLit = state.northBeaconSec > 0;
+  const southLit = state.southBeaconSec > 0;
+
+  // Case 1: Both beacons already burning in Linked Beacon synergy
+  if (northLit && southLit) {
+    addCallout(state, WORLD.BEACON_NORTH.x + 64, WORLD.TOWER_Y, '烽火连城燃正旺', 'gilt');
+    return false;
+  }
+
+  // Case 2: Second adjacent beacon ignites while the first is active -> Linked Beacon Synergy!
+  if (northLit || southLit) {
+    const targetTower: BeaconId = which ?? (northLit ? 'south' : 'north');
+    if ((targetTower === 'north' && northLit) || (targetTower === 'south' && southLit)) {
+      addCallout(state, WORLD.BEACON_NORTH.x + 64, WORLD.TOWER_Y, '请点对岸烟墩以启连城烽火', 'gilt');
+      return false;
+    }
+    const linkCost = 14;
+    if (state.oil < linkCost) {
+      addCallout(state, WORLD.TOWER_X + 60, WORLD.TOWER_Y - 40, '灯油不足 · 护商/击敌补油', 'vermilion');
+      return false;
+    }
+    state.oil = Math.max(0, state.oil - linkCost);
+    state.northBeaconSec = Math.max(state.northBeaconSec, 7.2);
+    state.southBeaconSec = Math.max(state.southBeaconSec, 7.2);
+    state.beaconActiveSec = Math.max(state.beaconActiveSec, 7.2);
+    state.beaconLinkSec = 7.5;
+    state.beaconCooldownSec = Math.max(state.beaconCooldownSec, 11.5);
+    state.beaconWaveActive = true;
+    state.beaconWaveRadius = 36;
+    triggerShake(state, 0.26, 0, -1);
+    state.pendingAudio.push({ type: 'beacon_link' });
+    addBurstParticles(state, WORLD.BEACON_NORTH.x, WORLD.BEACON_NORTH.y, 26, 'gilt');
+    addBurstParticles(state, WORLD.BEACON_SOUTH.x, WORLD.BEACON_SOUTH.y, 26, 'vermilion');
+    addCallout(state, WORLD.WIDTH * 0.44, 174, '烽火连城!', 'gilt', true);
+
+    for (const vessel of state.vessels) {
+      if (!vessel.alive) continue;
+      vessel.revealed = true;
+      vessel.litNow = true;
+      vessel.stealthed = false;
+      vessel.unlitSec = 0;
+      if (isHostileKind(vessel.kind)) {
+        vessel.armorBreakSec = Math.max(vessel.armorBreakSec, 3.0);
+      }
+      if (vessel.disguised) {
+        unmaskDecoy(state, vessel);
+      }
+      if (vessel.kind === 'boss' && vessel.bossChargeSec && vessel.bossChargeSec > 0) {
+        interruptBossCharge(state, vessel, 'beacon');
+      }
+    }
+    return true;
+  }
+
+  // Case 3: Fresh single beacon ignition (North Ro-Shan by default, or clicked South Ningcun)
+  const cost = 18;
   if (state.beaconCooldownSec > 0) {
     addCallout(state, WORLD.BEACON_NORTH.x + 48, WORLD.BEACON_NORTH.y, '烽墩蓄火中', 'paper');
     return false;
   }
   if (state.oil < cost) {
-    addCallout(state, WORLD.TOWER_X + 60, WORLD.TOWER_Y - 40, '灯油不足 · 护商补油', 'vermilion');
+    addCallout(state, WORLD.TOWER_X + 60, WORLD.TOWER_Y - 40, '灯油不足 · 护商/击敌补油', 'vermilion');
     return false;
   }
+  const chosen: BeaconId = which ?? 'north';
   state.oil = Math.max(0, state.oil - cost);
-  state.beaconActiveSec = 6.2;
-  state.beaconCooldownSec = 11.5;
+  if (chosen === 'north') {
+    state.northBeaconSec = 6.8;
+  } else {
+    state.southBeaconSec = 6.8;
+  }
+  state.beaconActiveSec = 6.8;
+  state.beaconCooldownSec = 10.5;
   state.beaconWaveActive = true;
   state.beaconWaveRadius = 32;
-  state.screenShakeSec = Math.max(state.screenShakeSec, 0.22);
+  triggerShake(state, 0.22, 0.4, -0.6);
   state.pendingAudio.push({ type: 'beacon_ignite' });
-  addBurstParticles(state, WORLD.BEACON_NORTH.x, WORLD.BEACON_NORTH.y, 24, 'vermilion');
-  addBurstParticles(state, WORLD.BEACON_SOUTH.x, WORLD.BEACON_SOUTH.y, 24, 'gilt');
-  addCallout(state, WORLD.WIDTH * 0.46, 130, '罗山传烽 · 全湾尽明', 'gilt');
+  const pos = chosen === 'north' ? WORLD.BEACON_NORTH : WORLD.BEACON_SOUTH;
+  addBurstParticles(state, pos.x, pos.y, 24, 'vermilion');
+  addBurstParticles(state, pos.x, pos.y, 14, 'gilt');
+  addCallout(
+    state,
+    WORLD.WIDTH * 0.46,
+    170,
+    chosen === 'north' ? '罗山传烽 · 再按E启连城' : '宁村举火 · 再按E启连城',
+    'gilt'
+  );
 
   for (const vessel of state.vessels) {
     if (!vessel.alive) continue;
     vessel.revealed = true;
     vessel.litNow = true;
+    vessel.stealthed = false;
+    vessel.unlitSec = 0;
+    if (isHostileKind(vessel.kind)) {
+      vessel.armorBreakSec = Math.max(vessel.armorBreakSec, 2.2);
+    }
     if (vessel.disguised) {
       unmaskDecoy(state, vessel);
+    }
+    if (vessel.kind === 'boss' && vessel.bossChargeSec && vessel.bossChargeSec > 0) {
+      interruptBossCharge(state, vessel, 'beacon');
     }
   }
   return true;
@@ -278,6 +493,12 @@ export function ringAlarmBell(state: GameState): boolean {
       if (vessel.disguised && dist <= 820) {
         unmaskDecoy(state, vessel);
       }
+      if (vessel.stealthed && dist <= 640) {
+        vessel.stealthed = false;
+        vessel.revealed = true;
+        vessel.unlitSec = 0;
+        addCallout(state, vessel.x, vessel.y - 24, '钟震显形!', 'gilt', true);
+      }
     }
   }
   return true;
@@ -287,12 +508,13 @@ function unmaskDecoy(state: GameState, vessel: Vessel): void {
   if (!vessel.disguised) return;
   vessel.disguised = false;
   vessel.revealed = true;
+  vessel.armorBreakSec = Math.max(vessel.armorBreakSec, 1.8);
   vessel.baseSpeed = Math.max(vessel.baseSpeed, 78);
   state.decoysUnmasked += 1;
-  state.score += 65;
+  bumpCombo(state, 65);
   state.pendingAudio.push({ type: 'decoy_unmasked' });
   addBurstParticles(state, vessel.x, vessel.y, 10, 'vermilion');
-  addCallout(state, vessel.x, vessel.y - 24, '识破伪灯疑兵！', 'vermilion');
+  addCallout(state, vessel.x, vessel.y - 24, '识破疑兵!', 'vermilion', true);
 }
 
 export function isPointInBeam(state: GameState, x: number, y: number): boolean {
@@ -321,15 +543,25 @@ export function fireCrossbow(state: GameState, clickX?: number, clickY?: number)
     return false;
   }
 
-  const litVessels = state.vessels.filter((v) => v.alive && v.litNow && v.revealed);
+  // Stealth vessels cloaked in dark fog are strictly untargetable until illuminated!
+  const litVessels = state.vessels.filter(
+    (v) => v.alive && v.litNow && v.revealed && !v.stealthed
+  );
   if (litVessels.length === 0) {
-    addCallout(state, WORLD.TOWER_X + 90, WORLD.TOWER_Y, '先望后守：须先照亮来船', 'gilt');
+    const hasCloakedStealth = state.vessels.some((v) => v.alive && v.stealthed);
+    addCallout(
+      state,
+      WORLD.TOWER_X + 98,
+      WORLD.TOWER_Y,
+      hasCloakedStealth ? '雾影潜航隐身：须以灯束望出显形' : '先望后守：须先照亮来船',
+      'gilt'
+    );
     return false;
   }
 
   let target: Vessel | null = null;
   if (typeof clickX === 'number' && typeof clickY === 'number') {
-    let bestDist = 110;
+    let bestDist = 128;
     for (const v of litVessels) {
       const d = Math.hypot(v.x - clickX, v.y - clickY);
       if (d < bestDist) {
@@ -340,10 +572,18 @@ export function fireCrossbow(state: GameState, clickX?: number, clickY?: number)
   }
 
   if (!target) {
-    // Keyboard / gamepad fire prioritizes unmasked hostiles closest to wall
+    // Prioritize charging Boss -> fireships -> unmasked hostiles closest to wall
     const hostiles = litVessels
       .filter((v) => isHostileKind(v.kind) && !v.disguised)
-      .sort((a, b) => a.x - b.x);
+      .sort((a, b) => {
+        const aUrgent =
+          (a.kind === 'boss' && (a.bossChargeSec ?? 0) > 0 ? -1000 : 0) +
+          (a.kind === 'fireship' ? -240 : 0);
+        const bUrgent =
+          (b.kind === 'boss' && (b.bossChargeSec ?? 0) > 0 ? -1000 : 0) +
+          (b.kind === 'fireship' ? -240 : 0);
+        return a.x + aUrgent - (b.x + bUrgent);
+      });
     if (hostiles.length > 0) {
       target = hostiles[0];
     } else {
@@ -358,17 +598,18 @@ export function fireCrossbow(state: GameState, clickX?: number, clickY?: number)
   }
 
   state.arrows -= 1;
-  state.crossbowCooldown = 1.05;
+  state.crossbowCooldown = state.beaconLinkSec > 0 ? 0.62 : 1.05;
   state.pendingAudio.push({ type: 'crossbow_fire' });
 
   const originY = WORLD.TOWER_Y + (target.y < WORLD.TOWER_Y ? -24 : 24);
-  addBurstParticles(state, WORLD.WALL_X + 10, originY, 6, 'gilt');
+  const critPowered = target.armorBreakSec > 0 || target.litNow || state.beaconActiveSec > 0;
+  addBurstParticles(state, WORLD.WALL_X + 10, originY, critPowered ? 9 : 6, 'gilt');
 
   // 3-bolt Ming repeating crossbow salvo (primary deals hit; two flanking bolts add volley drama)
   const salvoOffsets = [
-    { dy: 0, speed: 3.25, dealsDamage: true },
-    { dy: -13, speed: 3.05, dealsDamage: false },
-    { dy: 13, speed: 2.95, dealsDamage: false },
+    { dy: 0, speed: 3.35, dealsDamage: true },
+    { dy: -13, speed: 3.12, dealsDamage: false },
+    { dy: 13, speed: 3.02, dealsDamage: false },
   ];
   for (const s of salvoOffsets) {
     state.bolts.push({
@@ -383,21 +624,23 @@ export function fireCrossbow(state: GameState, clickX?: number, clickY?: number)
       progress: 0,
       speed: s.speed,
       dealsDamage: s.dealsDamage,
+      critPowered,
     });
   }
   return true;
 }
 
-function applyBoltImpact(state: GameState, target: Vessel): void {
+function applyBoltImpact(state: GameState, target: Vessel, critPowered: boolean): void {
   if (!target.alive) return;
-  target.hitFlashSec = 0.22;
+  target.hitFlashSec = 0.24;
 
   if (isFriendlyKind(target.kind)) {
     target.alive = false;
     state.friendlyLost += 1;
     state.fortressHp = Math.max(0, state.fortressHp - 12);
     state.score = Math.max(0, state.score - 80);
-    state.screenShakeSec = 0.28;
+    resetCombo(state);
+    triggerShake(state, 0.28, -0.7, 0.6);
     state.hitStopSec = 0.055;
     state.pendingAudio.push({ type: 'friendly_harmed' });
     addBurstParticles(state, target.x, target.y, 18, 'ash');
@@ -410,62 +653,187 @@ function applyBoltImpact(state: GameState, target: Vessel): void {
     unmaskDecoy(state, target);
   }
 
-  target.hp -= 1;
+  const isCrit =
+    critPowered || target.armorBreakSec > 0 || target.litNow || state.beaconActiveSec > 0;
+  const dmg = isCrit ? ARMOR_BREAK_DMG_MULT : 1.0;
+  state.lastHitDamage = dmg;
+  state.lastHitCrit = isCrit;
+
+  // Boss multi-phase armor + interrupt logic
+  if (target.kind === 'boss') {
+    let extraStagger = 0;
+    if (target.bossChargeSec && target.bossChargeSec > 0 && isCrit) {
+      interruptBossCharge(state, target, 'salvo');
+      extraStagger = 0.5;
+    }
+    const totalBossDmg = roundHp(dmg + extraStagger);
+    if (target.bossPhase === 1 && (target.bossArmorHp ?? 0) > 0) {
+      target.bossArmorHp = Math.max(0, roundHp((target.bossArmorHp ?? 0) - totalBossDmg));
+      addBurstParticles(state, target.x - 16, target.y, 18, 'gilt');
+      addBurstParticles(state, target.x - 16, target.y, 10, 'vermilion');
+      if (target.bossArmorHp <= 0) {
+        target.bossPhase = 2;
+        state.hitStopSec = 0.095;
+        triggerShake(state, 0.36, 1, -0.5);
+        state.pendingAudio.push({ type: 'boss_phase2' });
+        addBurstParticles(state, target.x, target.y, 32, 'vermilion');
+        addBurstParticles(state, target.x, target.y, 24, 'gilt');
+        addCallout(state, target.x, target.y - 102, '甲板崩裂·二阶段!', 'vermilion', true);
+      } else {
+        state.hitStopSec = Math.max(state.hitStopSec, 0.045);
+        triggerShake(state, 0.16, 0.8, 0);
+        state.pendingAudio.push({ type: 'enemy_hit' });
+        addCallout(state, target.x, target.y - 98, isCrit ? '破甲! 裂漆甲' : '击中黑漆甲', 'gilt', isCrit);
+      }
+      return;
+    }
+
+    target.hp = Math.max(0, roundHp(target.hp - totalBossDmg));
+    if (target.hp <= 0) {
+      target.alive = false;
+      state.defeatedCount += 1;
+      state.bossDefeated = true;
+      state.triumphStampSec = 3.6;
+      state.oil = Math.min(state.maxOil, state.oil + 25);
+      bumpCombo(state, 1200);
+      state.hitStopSec = 0.12;
+      triggerShake(state, 0.48, 1, 0);
+      state.pendingAudio.push({ type: 'boss_defeat' });
+      addBurstParticles(state, target.x, target.y, 44, 'vermilion');
+      addBurstParticles(state, target.x, target.y, 32, 'gilt');
+      addBurstParticles(state, target.x, target.y, 20, 'foam');
+      addCallout(state, target.x, target.y - 98, '斩灭总帅!', 'vermilion', true);
+    } else {
+      state.hitStopSec = Math.max(state.hitStopSec, 0.05);
+      triggerShake(state, 0.18, 0.9, 0);
+      state.pendingAudio.push({ type: 'enemy_hit' });
+      addBurstParticles(state, target.x, target.y, 18, 'vermilion');
+      addBurstParticles(state, target.x, target.y, 12, 'gilt');
+      addCallout(state, target.x, target.y - 98, isCrit ? '破甲! 贯总帅' : '击创旗舰', 'vermilion', isCrit);
+    }
+    return;
+  }
+
+  target.hp = roundHp(target.hp - dmg);
   if (target.hp <= 0) {
     target.alive = false;
     state.defeatedCount += 1;
-    const pts = target.kind === 'barge' ? 220 : target.kind === 'decoy' ? 160 : 120;
-    state.score += pts;
-    state.screenShakeSec = Math.max(state.screenShakeSec, 0.24);
-    state.hitStopSec = 0.055;
+    const ptsMap: Record<VesselKind, number> = {
+      merchant: 0,
+      fisher: 0,
+      raider: 120,
+      decoy: 160,
+      stealth: 190,
+      fireship: 210,
+      barge: 240,
+      boss: 1200,
+    };
+    const oilRecoverMap: Record<VesselKind, number> = {
+      merchant: 0,
+      fisher: 0,
+      raider: 5,
+      decoy: 5,
+      stealth: 7,
+      fireship: 7,
+      barge: 9,
+      boss: 25,
+    };
+    state.oil = Math.min(state.maxOil, state.oil + oilRecoverMap[target.kind]);
+    bumpCombo(state, ptsMap[target.kind]);
+    triggerShake(state, 0.24, 0.9, (target.y - WORLD.TOWER_Y) * 0.002);
+    state.hitStopSec = 0.058;
     state.pendingAudio.push({ type: 'enemy_sunk' });
     addBurstParticles(state, target.x, target.y, 26, 'vermilion');
     addBurstParticles(state, target.x, target.y, 14, 'gilt');
     addBurstParticles(state, target.x, target.y, 12, 'foam');
+    const sinkLabel =
+      target.kind === 'stealth'
+        ? '破甲! 斩雾影'
+        : target.kind === 'fireship'
+          ? '破甲! 熄火船'
+          : target.kind === 'barge'
+            ? '破甲! 碎铁舸'
+            : isCrit
+              ? '破甲!'
+              : '弩破倭船';
+    addCallout(state, target.x, target.y - 22, sinkLabel, 'vermilion', isCrit);
+  } else {
+    triggerShake(state, 0.14, 0.65, 0);
+    state.hitStopSec = 0.036;
+    state.pendingAudio.push({ type: 'enemy_hit' });
+    addBurstParticles(state, target.x, target.y, 14, 'gilt');
+    addBurstParticles(state, target.x, target.y, 8, 'vermilion');
     addCallout(
       state,
       target.x,
       target.y - 20,
-      target.kind === 'barge' ? '击沉铁甲撞舟！' : '弩破倭船！',
-      'vermilion'
+      isCrit ? '破甲! 裂铁甲' : '击裂甲板，再补一弩',
+      'gilt',
+      isCrit
     );
-  } else {
-    state.screenShakeSec = Math.max(state.screenShakeSec, 0.14);
-    state.hitStopSec = 0.035;
-    state.pendingAudio.push({ type: 'enemy_hit' });
-    addBurstParticles(state, target.x, target.y, 14, 'gilt');
-    addBurstParticles(state, target.x, target.y, 8, 'vermilion');
-    addCallout(state, target.x, target.y - 20, '击裂甲板，再补一弩！', 'gilt');
   }
 }
 
 function updateGuideMessage(state: GameState): void {
+  const activeBoss = state.vessels.find((v) => v.alive && v.kind === 'boss');
+  if (activeBoss) {
+    if (activeBoss.bossChargeSec && activeBoss.bossChargeSec > 0) {
+      state.guideMessage =
+        '警急！黑漆楼船总帅正在重炮蓄力——立刻以铜镜照定齐射（F）或点烽火（E）截断蓄力！';
+      return;
+    }
+    state.guideMessage =
+      activeBoss.bossPhase === 1
+        ? '黑漆楼船总帅压境（一阶段护甲板）！照定破甲齐射，连按两下 E 启「烽火连城」提速火力！'
+        : '总帅护甲已碎（二阶段本体）！紧盯赤红炮击预警线打断蓄力，一举斩灭总帅！';
+    return;
+  }
+
+  const activeFireship = state.vessels.find((v) => v.alive && v.kind === 'fireship');
+  if (activeFireship) {
+    state.guideMessage =
+      '焚城火船疾驰而来！立刻照定明灯破甲点杀，或在触城前按 1/2 触发「铁链断闸」无伤拦截！';
+    return;
+  }
+
+  const cloakedStealth = state.vessels.find((v) => v.alive && v.kind === 'stealth' && v.stealthed);
+  if (cloakedStealth) {
+    state.guideMessage =
+      '暗雾中有雾影艨艟潜行（隐身免疫弩锁）——扫动铜镜光锥或点烽火（E）照出显形！';
+    return;
+  }
+
+  if (state.beaconLinkSec > 0) {
+    state.guideMessage = `烽火连城生效中（${Math.ceil(state.beaconLinkSec)}s）！连弩射速大增、铁链断闸与警钟冷却倍速恢复！`;
+    return;
+  }
+
   if (state.stage.id === 1) {
     const activeRaider = state.vessels.find((v) => v.alive && isHostileKind(v.kind));
     const activeFriendly = state.vessels.find((v) => v.alive && isFriendlyKind(v.kind));
     if (activeRaider && activeRaider.litNow) {
-      state.guideMessage = '已照定倭寇快船！按 F / 点击敌船齐射连弩，或按 1/2 闭闸阻截。';
+      state.guideMessage = '已挂「明灯破甲（+35%暴伤 / 减速15%）」！按 F 或点击敌船齐射连弩。';
     } else if (activeFriendly && !activeFriendly.litNow) {
       state.guideMessage = '海雾中隐约有帆影靠近——转动铜镜灯台照亮辨认！';
     } else if (state.savedCount >= 2 && state.beaconCooldownSec === 0) {
-      state.guideMessage = '可按 E 点燃罗山烽火台照破全湾迷雾，或按 R 鸣响警钟。';
+      state.guideMessage = '按 E 点燃罗山烽墩，再按 E 续点宁村烟墩可激发金色「烽火连城」光弧！';
     } else {
-      state.guideMessage = '绿灯民船保水门开闸入港补油；赤旗倭船先照亮再齐射连弩！';
+      state.guideMessage = '绿灯民船保水门开闸入港补油；倭船先望后守、明灯破甲击沉可回补薪火油！';
     }
     return;
   }
 
   if (state.oil < 25) {
-    state.guideMessage = '警讯：灯油告急！切回聚光远望（Q），速护民船入港补油。';
+    state.guideMessage = '警讯：灯油告急！切回聚光远望（Q），护商入港或击沉敌舰回补灯油。';
   } else if (state.vessels.some((v) => v.alive && v.stalledAtGate && isHostileKind(v.kind))) {
-    state.guideMessage = '倭船正撞击闭闸！速以铜镜照定并用城垛连弩（F）击沉。';
+    state.guideMessage = '倭船正撞击闭闸！速以铜镜照定破甲并用城垛连弩（F）击沉。';
   } else if (state.vessels.some((v) => v.alive && v.disguised && v.litNow)) {
     state.guideMessage = '灯下疑影晃动——持续凝照或鸣警钟（R）验明真伪！';
   } else if (state.stage.hasTides) {
     state.guideMessage =
       state.tideLane === 'north'
-        ? '东海大潮涌向上河水门（北道加速），留意闭闸与警钟节奏！'
-        : '东海大潮涌向下河水门（南道加速），留意闭闸与警钟节奏！';
+        ? '东海大潮涌向上河水门（北道加速），善用铁链断闸与警钟节奏！'
+        : '东海大潮涌向下河水门（南道加速），善用铁链断闸与警钟节奏！';
   } else {
     state.guideMessage = `${state.stage.title}：已引渡 ${state.savedCount}/${state.stage.minSaved} 舟，距破晓尚余 ${Math.ceil(state.remainingSec)} 秒。`;
   }
@@ -475,20 +843,26 @@ function spawnEndlessWave(state: GameState): void {
   state.endlessWaveIndex += 1;
   const idx = state.endlessWaveIndex;
   const lane: GateId = idx % 2 === 0 ? 'north' : 'south';
-  const speedMul = Math.min(1.45, 0.96 + idx * 0.025);
-  const roll = idx % 7;
+  const speedMul = Math.min(1.45, 0.96 + idx * 0.024);
+  const roll = idx % 9;
   let kind: VesselKind;
-  if (roll === 1 || roll === 4) {
+  if (idx % 16 === 0 && !state.vessels.some((v) => v.alive && v.kind === 'boss')) {
+    kind = 'boss';
+  } else if (roll === 1 || roll === 5) {
     kind = idx % 4 === 0 ? 'fisher' : 'merchant';
-  } else if (roll === 3 && idx >= 4) {
+  } else if (roll === 3 && idx >= 3) {
+    kind = 'stealth';
+  } else if (roll === 4 && idx >= 5) {
     kind = 'decoy';
-  } else if (roll === 6 && idx >= 6) {
+  } else if (roll === 7 && idx >= 4) {
+    kind = 'fireship';
+  } else if (roll === 8 && idx >= 7) {
     kind = 'barge';
   } else {
     kind = 'raider';
   }
   spawnVessel(state, kind, lane, speedMul, ((idx * 17) % 36) - 18);
-  const gap = Math.max(3.2, 6.4 - idx * 0.14);
+  const gap = Math.max(3.1, 6.2 - idx * 0.13);
   state.nextEndlessSpawnSec = state.elapsedSec + gap;
 }
 
@@ -513,17 +887,32 @@ export function stepGame(state: GameState, dtRaw: number): void {
   // Smooth copper-mirror rotation & watergate sluice shutter motion
   const angleDelta = state.targetBeamAngle - state.beamAngle;
   state.beamAngle += angleDelta * Math.min(1, dt * 11);
+  const linkRecoveryMul = state.beaconLinkSec > 0 ? 2.2 : 1.0;
+
   for (const gid of ['north', 'south'] as const) {
     const targetShutter = state.gates[gid] ? 0 : 1;
     state.gateShutter[gid] += (targetShutter - state.gateShutter[gid]) * Math.min(1, dt * 10);
+    state.gateChainLockSec[gid] = Math.max(0, state.gateChainLockSec[gid] - dt);
+    state.gateChainCd[gid] = Math.max(0, state.gateChainCd[gid] - dt * linkRecoveryMul);
   }
 
   // Timers & resource regeneration
   state.crossbowCooldown = Math.max(0, state.crossbowCooldown - dt);
-  state.beaconActiveSec = Math.max(0, state.beaconActiveSec - dt);
+  state.northBeaconSec = Math.max(0, state.northBeaconSec - dt);
+  state.southBeaconSec = Math.max(0, state.southBeaconSec - dt);
+  state.beaconActiveSec = Math.max(0, Math.max(state.beaconActiveSec - dt, state.northBeaconSec, state.southBeaconSec));
+  state.beaconLinkSec = Math.max(0, state.beaconLinkSec - dt);
   state.beaconCooldownSec = Math.max(0, state.beaconCooldownSec - dt);
-  state.bellCooldownSec = Math.max(0, state.bellCooldownSec - dt);
+  state.bellCooldownSec = Math.max(0, state.bellCooldownSec - dt * linkRecoveryMul);
   state.screenShakeSec = Math.max(0, state.screenShakeSec - dt);
+  state.triumphStampSec = Math.max(0, state.triumphStampSec - dt);
+
+  if (state.comboCount > 0) {
+    state.comboTimerSec = Math.max(0, state.comboTimerSec - dt);
+    if (state.comboTimerSec <= 0) {
+      resetCombo(state);
+    }
+  }
 
   if (state.beaconWaveActive) {
     state.beaconWaveRadius += 980 * dt;
@@ -534,7 +923,8 @@ export function stepGame(state: GameState, dtRaw: number): void {
   }
 
   if (state.arrows < state.maxArrows) {
-    state.arrowRegenTimer += dt;
+    const regenRate = state.beaconLinkSec > 0 ? 2.0 : 1.0;
+    state.arrowRegenTimer += dt * regenRate;
     if (state.arrowRegenTimer >= 3.2) {
       state.arrowRegenTimer -= 3.2;
       state.arrows += 1;
@@ -595,31 +985,125 @@ export function stepGame(state: GameState, dtRaw: number): void {
     v.bobPhase += dt * 3.1;
     v.bellHoldSec = Math.max(0, v.bellHoldSec - dt);
     v.hitFlashSec = Math.max(0, v.hitFlashSec - dt);
+    v.armorBreakSec = Math.max(0, v.armorBreakSec - dt);
 
     const inLight = isPointInBeam(state, v.x, v.y);
     v.litNow = inLight;
+
     if (inLight) {
+      v.unlitSec = 0;
+      const wasStealthed = v.stealthed;
       v.revealed = true;
+      if (v.stealthed) {
+        v.stealthed = false;
+        state.pendingAudio.push({ type: 'armor_break' });
+        addBurstParticles(state, v.x, v.y, 10, 'gilt');
+        addCallout(state, v.x, v.y - 26, '显形·破甲!', 'gilt', true);
+      }
       if (v.disguised) {
         v.scrutinySec += dt;
         if (v.scrutinySec >= 1.05) {
           unmaskDecoy(state, v);
         }
       }
+      // Apply Beacon Armor-Break mark (+35% crit dmg & -15% speed) to exposed hostiles
+      if (isHostileKind(v.kind) && !v.disguised) {
+        const freshlyMarked = v.armorBreakSec <= 0 && !wasStealthed;
+        v.armorBreakSec = Math.max(v.armorBreakSec, 1.15);
+        if (freshlyMarked && v.kind !== 'boss') {
+          state.pendingAudio.push({ type: 'armor_break' });
+        }
+      }
+    } else if (v.kind === 'stealth') {
+      v.unlitSec += dt;
+      if (v.unlitSec >= 1.2) {
+        v.stealthed = true;
+        v.revealed = false;
+      }
+    }
+
+    // Fireship blazing ember trail
+    if (v.kind === 'fireship' && Math.floor(state.elapsedSec * 24) !== Math.floor((state.elapsedSec - dt) * 24)) {
+      state.particles.push({
+        x: v.x + 24,
+        y: v.y + (((state.nextEntityId * 7) % 14) - 7),
+        vx: 38 + ((state.nextEntityId * 11) % 34),
+        vy: -16 + ((state.nextEntityId * 5) % 32),
+        size: 2.6 + (state.nextEntityId % 3) * 0.9,
+        life: 0.42,
+        maxLife: 0.42,
+        tone: state.nextEntityId % 2 === 0 ? 'vermilion' : 'gilt',
+      });
+      state.nextEntityId += 1;
+    }
+
+    // Stage 5 Flagship Boss AI: Siege cruise + telegraphed cannon barrage
+    if (v.kind === 'boss') {
+      const slowMul = v.armorBreakSec > 0 ? ARMOR_BREAK_SLOW_MULT : 1;
+      const siegeX = v.bossPhase === 2 ? 785 : 845;
+      v.bossStunSec = Math.max(0, (v.bossStunSec ?? 0) - dt);
+
+      if (v.x > siegeX) {
+        v.vx = -v.baseSpeed * slowMul;
+        v.x += v.vx * dt;
+      } else {
+        v.vx = 0;
+      }
+
+      const weaveAmp = v.bossPhase === 2 ? 155 : 120;
+      const weaveFreq = v.bossPhase === 2 ? 0.62 : 0.42;
+      const desiredY = WORLD.TOWER_Y + Math.sin(state.elapsedSec * weaveFreq) * weaveAmp;
+      const dy = desiredY - v.y;
+      v.vy = clamp(dy * 1.15, -56, 56) * slowMul * (v.bossStunSec > 0 ? 0.25 : 1);
+      v.y = clamp(v.y + v.vy * dt, 160, WORLD.HEIGHT - 160);
+      v.headingRad = clamp(-v.vy * 0.003, -0.18, 0.18);
+
+      if (v.wake.length === 0 || Math.hypot(v.x - v.wake[v.wake.length - 1].x, v.y - v.wake[v.wake.length - 1].y) >= 16) {
+        v.wake.push({ x: v.x + 48, y: v.y });
+        if (v.wake.length > 10) v.wake.shift();
+      }
+
+      if (v.bossStunSec <= 0 && v.x <= 930) {
+        if ((v.bossChargeSec ?? 0) > 0) {
+          v.bossChargeSec = (v.bossChargeSec ?? 0) + dt;
+          if (v.bossChargeSec >= (v.bossChargeDuration ?? 3.6)) {
+            // Uninterrupted flagship heavy cannon salvo slams Huanhai Gate!
+            v.bossChargeSec = 0;
+            v.bossAttackCd = v.bossPhase === 2 ? 7.8 : 10.2;
+            state.fortressHp = Math.max(0, state.fortressHp - 22);
+            resetCombo(state);
+            triggerShake(state, 0.4, -1, 0);
+            state.pendingAudio.push({ type: 'fortress_hit' });
+            addBurstParticles(state, WORLD.WALL_X + 16, WORLD.TOWER_Y, 30, 'vermilion');
+            addBurstParticles(state, WORLD.WALL_X + 16, WORLD.TOWER_Y, 16, 'gilt');
+            addCallout(state, WORLD.WALL_X + 108, WORLD.TOWER_Y - 34, '总帅重炮轰城 -22', 'vermilion', true);
+          }
+        } else {
+          v.bossAttackCd = Math.max(0, (v.bossAttackCd ?? 6) - dt);
+          if (v.bossAttackCd <= 0) {
+            v.bossChargeDuration = v.bossPhase === 2 ? 3.2 : 3.7;
+            v.bossChargeSec = 0.01;
+            state.pendingAudio.push({ type: 'boss_charge' });
+            addCallout(state, v.x, v.y - 98, '总帅蓄力炮击！速照定打断', 'vermilion', true);
+          }
+        }
+      }
+      continue;
     }
 
     const targetGateY = v.lane === 'north' ? WORLD.NORTH_GATE_Y : WORLD.SOUTH_GATE_Y;
     const gateOpen = state.gates[v.lane];
-    const tideMul =
-      state.stage.hasTides && state.tideLane === v.lane ? 1.32 : 1;
+    const tideMul = state.stage.hasTides && state.tideLane === v.lane ? 1.32 : 1;
     const beaconFriendBoost =
       state.beaconActiveSec > 0 && isFriendlyKind(v.kind) ? 1.24 : 1;
+    const armorBreakSlow =
+      isHostileKind(v.kind) && v.armorBreakSec > 0 ? ARMOR_BREAK_SLOW_MULT : 1;
 
     // Friendly holding safely outside closed gate when alarm bell active
     const shouldHoldForBell =
       isFriendlyKind(v.kind) && v.bellHoldSec > 0 && (!gateOpen || v.x < 395);
 
-    let speed = v.baseSpeed * tideMul * beaconFriendBoost;
+    let speed = v.baseSpeed * tideMul * beaconFriendBoost * armorBreakSlow;
     if (isHostileKind(v.kind) && v.bellHoldSec > 0) {
       speed *= 0.42;
     }
@@ -634,15 +1118,14 @@ export function stepGame(state: GameState, dtRaw: number): void {
       if (dist < safeRadius && v.x > reef.x - 16) {
         if (isFriendlyKind(v.kind)) {
           if (v.litNow || state.beaconActiveSec > 0 || v.bellHoldSec > 0) {
-            // Guided safely around reef!
             const pushDir = dy === 0 ? (v.lane === 'north' ? -1 : 1) : Math.sign(dy);
             steerY += pushDir * 140;
           } else if (dist < reef.radius + 13) {
-            // Struck unlit reef in fog!
             v.alive = false;
             state.friendlyLost += 1;
             state.fortressHp = Math.max(0, state.fortressHp - 10);
-            state.screenShakeSec = 0.22;
+            resetCombo(state);
+            triggerShake(state, 0.22, -0.5, 0.5);
             state.pendingAudio.push({ type: 'friendly_harmed' });
             addBurstParticles(state, v.x, v.y, 12, 'ash');
             addCallout(state, v.x, v.y - 20, '民船触暗礁！须明灯引渡', 'vermilion');
@@ -661,7 +1144,33 @@ export function stepGame(state: GameState, dtRaw: number): void {
       v.vy = clamp(steerY, -30, 30);
       v.stalledAtGate = false;
     } else if (v.x <= WORLD.WALL_X + 26 && !gateOpen) {
-      // Blocked by closed watergate sluice
+      // Blocked by closed watergate sluice / iron chain
+      if (v.kind === 'fireship') {
+        v.alive = false;
+        state.defeatedCount += 1;
+        if (state.gateChainLockSec[v.lane] > 0) {
+          // Perfect timed Iron-Chain Sluice intercept -> 0 damage!
+          state.chainBlocksCount += 1;
+          state.oil = Math.min(state.maxOil, state.oil + 6);
+          bumpCombo(state, 200);
+          state.hitStopSec = 0.06;
+          triggerShake(state, 0.24, -1, 0);
+          state.pendingAudio.push({ type: 'chain_block' });
+          addBurstParticles(state, WORLD.WALL_X + 16, v.y, 24, 'gilt');
+          addBurstParticles(state, WORLD.WALL_X + 16, v.y, 18, 'foam');
+          addBurstParticles(state, WORLD.WALL_X + 16, v.y, 14, 'vermilion');
+          addCallout(state, WORLD.WALL_X + 68, v.y - 24, '断闸!', 'gilt', true);
+        } else {
+          // Regular closed sluice shields breach; reduced outer scorch damage
+          state.fortressHp = Math.max(0, state.fortressHp - 8);
+          triggerShake(state, 0.22, -0.8, 0);
+          state.pendingAudio.push({ type: 'fortress_hit' });
+          addBurstParticles(state, WORLD.WALL_X + 12, v.y, 20, 'vermilion');
+          addCallout(state, WORLD.WALL_X + 66, v.y - 20, '闭闸阻火 -8', 'vermilion');
+        }
+        continue;
+      }
+
       v.x = WORLD.WALL_X + 26;
       v.vx = 0;
       v.vy = 0;
@@ -672,12 +1181,11 @@ export function stepGame(state: GameState, dtRaw: number): void {
           const dmg = v.kind === 'barge' ? 9 : 5;
           v.gateRamCooldown = v.kind === 'barge' ? 2.3 : 2.6;
           state.fortressHp = Math.max(0, state.fortressHp - dmg);
-          state.screenShakeSec = 0.16;
+          triggerShake(state, 0.16, -0.7, 0);
           state.pendingAudio.push({ type: 'fortress_hit' });
           addBurstParticles(state, WORLD.WALL_X + 10, v.y, 8, 'vermilion');
           addCallout(state, WORLD.WALL_X + 46, v.y - 16, `敌舟撞闸 -${dmg}`, 'vermilion');
         } else {
-          // Stranded merchant outside closed gate
           v.gateRamCooldown = 3.2;
           addCallout(state, WORLD.WALL_X + 54, v.y - 18, '归舟候闸，请开水门！', 'gilt');
         }
@@ -688,10 +1196,12 @@ export function stepGame(state: GameState, dtRaw: number): void {
       v.vy = clamp(steerY, -78, 78);
       v.x += v.vx * dt;
       v.y = clamp(v.y + v.vy * dt, 98, WORLD.HEIGHT - 98);
-      // Smoothly bank heading angle along real sailing direction (0 = straight West/Left)
       const desiredHeading = clamp(Math.atan2(-v.vy, Math.max(18, -v.vx)), -0.45, 0.45);
       v.headingRad += (desiredHeading - v.headingRad) * Math.min(1, dt * 6.5);
-      if (v.wake.length === 0 || Math.hypot(v.x - v.wake[v.wake.length - 1].x, v.y - v.wake[v.wake.length - 1].y) >= 14) {
+      if (
+        v.wake.length === 0 ||
+        Math.hypot(v.x - v.wake[v.wake.length - 1].x, v.y - v.wake[v.wake.length - 1].y) >= 14
+      ) {
         v.wake.push({ x: v.x + 22, y: v.y });
         if (v.wake.length > 10) v.wake.shift();
       }
@@ -705,7 +1215,7 @@ export function stepGame(state: GameState, dtRaw: number): void {
         const pts = v.kind === 'merchant' ? 160 : 125;
         state.savedCount += 1;
         state.oil = Math.min(state.maxOil, state.oil + oilGain);
-        state.score += pts;
+        bumpCombo(state, pts);
         if (state.stage.endless) {
           state.fortressHp = Math.min(state.maxFortressHp, state.fortressHp + 3);
         }
@@ -713,17 +1223,23 @@ export function stepGame(state: GameState, dtRaw: number): void {
         addBurstParticles(state, WORLD.WALL_X - 18, v.y, 12, 'pine');
         addCallout(state, WORLD.WALL_X + 42, v.y - 18, `归舟入港 +${oilGain}灯油`, 'pine');
       } else {
-        const dmg = v.kind === 'barge' ? 30 : 22;
+        const dmg = v.kind === 'barge' ? 30 : v.kind === 'fireship' ? 28 : 22;
         state.fortressHp = Math.max(0, state.fortressHp - dmg);
-        state.screenShakeSec = 0.34;
+        resetCombo(state);
+        triggerShake(state, 0.34, -1, 0);
         state.pendingAudio.push({ type: 'fortress_hit' });
-        addBurstParticles(state, WORLD.WALL_X - 10, v.y, 18, 'vermilion');
+        addBurstParticles(state, WORLD.WALL_X - 10, v.y, v.kind === 'fireship' ? 28 : 18, 'vermilion');
         addCallout(
           state,
-          WORLD.WALL_X + 52,
+          WORLD.WALL_X + 58,
           v.y - 18,
-          v.disguised ? `疑兵混入水门！城防 -${dmg}` : `倭寇闯入内河！城防 -${dmg}`,
-          'vermilion'
+          v.kind === 'fireship'
+            ? `火船焚城！城防 -${dmg}`
+            : v.disguised
+              ? `疑兵混入水门！城防 -${dmg}`
+              : `倭寇闯入内河！城防 -${dmg}`,
+          'vermilion',
+          v.kind === 'fireship'
         );
       }
     }
@@ -745,7 +1261,7 @@ export function stepGame(state: GameState, dtRaw: number): void {
     b.x = b.startX + (b.targetX - b.startX) * t;
     b.y = b.startY + (b.targetY - b.startY) * t - Math.sin(t * Math.PI) * 28;
     if (b.progress >= 1 && tracked && b.dealsDamage) {
-      applyBoltImpact(state, tracked);
+      applyBoltImpact(state, tracked, b.critPowered);
     } else if (b.progress >= 1 && !b.dealsDamage) {
       addBurstParticles(state, b.targetX, b.targetY, 5, 'gilt');
     }
@@ -754,10 +1270,17 @@ export function stepGame(state: GameState, dtRaw: number): void {
   state.vessels = state.vessels.filter((v) => v.alive);
 
   // Ambient beacon sparks while active
-  if (state.beaconActiveSec > 0 && Math.floor(state.elapsedSec * 20) !== Math.floor((state.elapsedSec - dt) * 20)) {
+  if (
+    state.beaconActiveSec > 0 &&
+    Math.floor(state.elapsedSec * 20) !== Math.floor((state.elapsedSec - dt) * 20)
+  ) {
+    const sourceBeacon =
+      state.southBeaconSec > 0 && (state.northBeaconSec <= 0 || state.nextEntityId % 2 === 1)
+        ? WORLD.BEACON_SOUTH
+        : WORLD.BEACON_NORTH;
     state.particles.push({
-      x: WORLD.BEACON_NORTH.x + (((state.nextEntityId * 13) % 24) - 12),
-      y: WORLD.BEACON_NORTH.y - 8,
+      x: sourceBeacon.x + (((state.nextEntityId * 13) % 24) - 12),
+      y: sourceBeacon.y - 8,
       vx: -12 + ((state.nextEntityId * 7) % 24),
       vy: -42 - ((state.nextEntityId * 5) % 30),
       size: 2.5,
@@ -777,7 +1300,7 @@ export function stepGame(state: GameState, dtRaw: number): void {
   state.particles = state.particles.filter((p) => p.life > 0);
 
   for (const c of state.callouts) {
-    c.y -= 18 * dt;
+    c.y -= (c.stamp ? 12 : 18) * dt;
     c.ttl -= dt;
   }
   state.callouts = state.callouts.filter((c) => c.ttl > 0);
@@ -789,27 +1312,37 @@ export function stepGame(state: GameState, dtRaw: number): void {
     state.fortressHp = 0;
     state.phase = 'defeat';
     state.sealRank = '失';
+    state.stars = 0;
     state.pendingAudio.push({ type: 'defeat' });
     return;
   }
 
   if (!state.stage.endless) {
     const allSpawned = state.nextSpawnIdx >= state.stage.spawns.length;
+    const bossAlive = state.vessels.some((v) => v.alive && v.kind === 'boss');
+    const stageHasBoss = state.stage.spawns.some((s) => s.kind === 'boss');
+    const bossCleared = !stageHasBoss || (state.bossDefeated && !bossAlive);
     const waveClearedEarly = allSpawned && state.vessels.length === 0 && state.elapsedSec > 10;
-    if (state.remainingSec <= 0 || waveClearedEarly) {
-      if (state.savedCount >= state.stage.minSaved) {
+
+    if ((state.remainingSec <= 0 || waveClearedEarly) && !bossAlive) {
+      if (state.savedCount >= state.stage.minSaved && bossCleared) {
         state.phase = 'victory';
-        state.score += Math.round(state.fortressHp * 6 + state.oil * 2);
-        state.sealRank =
-          state.fortressHp >= 85 && state.friendlyLost === 0
-            ? '甲'
-            : state.fortressHp >= 55
-              ? '乙'
-              : '丙';
+        state.score += Math.round(state.fortressHp * 6 + state.oil * 2 + state.maxCombo * 30);
+        if (state.fortressHp >= 85 && state.friendlyLost === 0) {
+          state.sealRank = '甲';
+          state.stars = 3;
+        } else if (state.fortressHp >= 55) {
+          state.sealRank = '乙';
+          state.stars = 2;
+        } else {
+          state.sealRank = '丙';
+          state.stars = 1;
+        }
         state.pendingAudio.push({ type: 'victory' });
-      } else {
+      } else if (state.remainingSec <= 0 && (!stageHasBoss || state.bossDefeated)) {
         state.phase = 'defeat';
         state.sealRank = '失';
+        state.stars = 0;
         state.pendingAudio.push({ type: 'defeat' });
       }
     }

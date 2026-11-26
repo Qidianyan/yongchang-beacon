@@ -6,7 +6,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>永昌烽灯 · Beacon of Yongchang — 2026 OSGJ「守 · 望」</title>
+    <meta
+      name="description"
+      content="《永昌烽灯》2026 开源游戏开发大赛（OSGJ）「守 · 望」主题开源海防策略游戏：明代温州永昌堡铜镜灯台、双水门铁链断闸、连城烽火与黑漆楼船总帅决战。"
+    />
+    <title>永昌烽灯 · Beacon of Yongchang | 2026 OSGJ「守 · 望」</title>
   </head>
   <body>
     <div id="app" class="scroll-shell">
@@ -47,6 +51,10 @@
               <span class="metric-label">更漏</span>
               <strong id="val-timer" class="metric-num gilt">01:30</strong>
             </div>
+            <div id="pill-combo" class="metric-pill metric-combo" hidden title="连续击敌与护航连击倍率">
+              <span class="metric-label">连击</span>
+              <strong id="val-combo" class="metric-num gilt">2连 ×1.25</strong>
+            </div>
           </div>
 
           <div class="hud-system">
@@ -79,31 +87,31 @@
           <button id="cmd-gate-north" type="button" class="order-card order-open" data-key="1">
             <span class="order-key">1 键 / X</span>
             <strong class="order-name">上河水门：<span id="lbl-gate-north">开闸</span></strong>
-            <span class="order-sub">通航迎归船 · 慎防倭入</span>
+            <span class="order-sub">闭闸触铁链断火船</span>
           </button>
 
           <button id="cmd-gate-south" type="button" class="order-card order-open" data-key="2">
             <span class="order-key">2 键 / B</span>
             <strong class="order-name">下河水门：<span id="lbl-gate-south">开闸</span></strong>
-            <span class="order-sub">通航迎归船 · 慎防倭入</span>
+            <span class="order-sub">闭闸触铁链断火船</span>
           </button>
 
           <button id="cmd-crossbow" type="button" class="order-card order-vermilion" data-key="F">
             <span class="order-key">F / 左键 / A</span>
             <strong class="order-name">城垛弩阵 <span id="lbl-crossbow">齐发就绪</span></strong>
-            <span class="order-sub" id="lbl-crossbow-sub">仅射明灯所照敌船</span>
+            <span class="order-sub" id="lbl-crossbow-sub">照定破甲 +35% 暴伤</span>
           </button>
 
           <button id="cmd-bell" type="button" class="order-card" data-key="R">
             <span class="order-key">R / RB</span>
             <strong class="order-name">警钟传令 <span id="lbl-bell">可鸣</span></strong>
-            <span class="order-sub">商船暂泊 · 震破疑兵</span>
+            <span class="order-sub">民船暂泊 · 震破疑兵</span>
           </button>
 
           <button id="cmd-beacon" type="button" class="order-card order-gilt" data-key="E">
             <span class="order-key">E / Y</span>
-            <strong class="order-name">罗山传烽 <span id="lbl-beacon">耗22油</span></strong>
-            <span class="order-sub">焚雾破夜 · 全海尽显</span>
+            <strong class="order-name">双墩传烽 <span id="lbl-beacon">耗18油</span></strong>
+            <span class="order-sub" id="lbl-beacon-sub">连按 E 启「烽火连城」</span>
           </button>
         </footer>
 
@@ -209,26 +217,24 @@
         <h1 id="codex-dialog-title" class="dialog-title">观澜守城全法</h1>
         <div class="codex-grid">
           <section class="codex-card">
-            <h2>一、望 · 观澜辨舟</h2>
+            <h2>一、望 · 明灯破甲与烽火连城</h2>
             <p>
-              <strong>移动鼠标 / 方向键 / W·S / 触屏拖拽 / 手柄左摇杆</strong> 旋转环海门铜镜灯台，撕开海雾辨明来船。
-              <strong>Q / 右键 / LB</strong> 在「聚光远望」（省油远探）与「广照全湾」（宽角照明）间切换。
-              按 <strong>E / Y</strong> 点燃罗山烽火台，瞬间照亮全湾并识破伪装疑兵。
+              <strong>移动鼠标 / 方向键 / W·S / 触屏拖拽 / 手柄左摇杆</strong> 旋转铜镜灯台，驱散墨雾令潜航<strong>雾影艨艟</strong>显形，并施加<strong>「明灯破甲（+35% 暴伤 + 减速 15%）」</strong>。
+              连按两次 <strong>E / Y</strong>（或先后点击罗山与宁村烽墩）可触发金色<strong>「烽火连城」</strong>光弧，倍增射速与铁链断闸冷却恢复！
             </p>
           </section>
           <section class="codex-card">
-            <h2>二、守 · 水门与连弩</h2>
+            <h2>二、守 · 四大敌舰与铁链断闸</h2>
             <p>
-              <strong>1 / 2 键（或点击水门 / X·B）</strong> 独立启闭<strong>上河、下河双水门石闸</strong>。
-              归航商渔船须入<strong>开闸</strong>水门方可补给灯油；来犯倭船遇<strong>闭闸</strong>受阻，可从容调弩击破。
-              <strong>F / 左键 / A</strong> 齐射城垛连弩，仅可精准打击灯光照亮的来船，切忌误伤民船！
+              <strong>1 / 2 键（或点击水门 / X·B）</strong> 启闭双水门：危急闭闸可触发<strong>「潮汐铁链断闸」</strong>无伤拦截<strong>焚城火船</strong>！
+              <strong>F / 左键 / A</strong> 齐射三连弩拦截<strong>哨船、雾影艨艟、焚城火船、铁甲撞舟</strong>，击沉敌舰亦可回补薪火灯油。
             </p>
           </section>
           <section class="codex-card">
-            <h2>三、鸣钟 · 兵民相守</h2>
+            <h2>三、终局 · 黑漆楼船总帅与鸣钟</h2>
             <p>
-              按 <strong>R / RB</strong> 撞响环海门警钟：传令城外归船暂泊避闸（避免撞上关闭的水闸或暗礁），同时震散倭寇伪装疑兵的假民灯。
-              随时可按 <strong>Space / Esc</strong> 暂歇，按 <strong>M</strong> 静音。
+              第 5 关总帅<strong>《黑漆楼船总帅》</strong>拥双阶段血条（护甲板 + 旗舰本体），见到赤红炮击预警线时立刻明灯照定齐射或点烽火即可<strong>「截断蓄力！」</strong>。
+              按 <strong>R / RB</strong> 鸣环海警钟可暂泊民舟并震破疑兵；<strong>Space / Esc</strong> 暂歇，<strong>M</strong> 静音。
             </p>
           </section>
           <section class="codex-card">
