@@ -1,4 +1,4 @@
--- 《永昌烽灯 · Beacon of Yongchang》 V4 Champion Edition
+-- 《永昌烽灯 · Beacon of Yongchang》 V6 Final Edition
 -- Native LÖVE2D v11.5 (LuaJIT 2.1) edition for 2026 OSGJ Dora Open Source Community Award
 -- Theme: 「守 · 望」 (Watch & Guard) — Ming Black Lacquer x Vermilion Woodblock x Burnished Gold Leaf
 -- Features: Dynamic Fog-of-War, Beacon Armor-Break (+35% Crit / -15% Slow), Linked Beacon Arc,
@@ -1686,7 +1686,7 @@ function love.draw()
     love.graphics.setFont(fonts.title)
     love.graphics.setColor(C.ivory)
     if game.phase == "title" then
-      love.graphics.printf("BEACON OF YONGCHANG (V5 Champion)", 200, 205, 880, "center")
+      love.graphics.printf("BEACON OF YONGCHANG (V6 Final)", 200, 205, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.setColor(C.gilt)
       love.graphics.printf("2026 OSGJ Watch & Guard | Fog Armor-Break + Linked Beacons + 4 Enemy Classes + Flagship Boss", 200, 270, 880, "center")
