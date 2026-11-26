@@ -390,7 +390,7 @@ export function igniteBeacon(state: GameState, which?: BeaconId): boolean {
     state.northBeaconSec = Math.max(state.northBeaconSec, 7.2);
     state.southBeaconSec = Math.max(state.southBeaconSec, 7.2);
     state.beaconActiveSec = Math.max(state.beaconActiveSec, 7.2);
-    state.beaconLinkSec = 7.5;
+    state.beaconLinkSec = 7.2;
     state.beaconCooldownSec = Math.max(state.beaconCooldownSec, 11.5);
     state.beaconWaveActive = true;
     state.beaconWaveRadius = 36;
@@ -602,7 +602,7 @@ export function fireCrossbow(state: GameState, clickX?: number, clickY?: number)
   state.pendingAudio.push({ type: 'crossbow_fire' });
 
   const originY = WORLD.TOWER_Y + (target.y < WORLD.TOWER_Y ? -24 : 24);
-  const critPowered = target.armorBreakSec > 0 || target.litNow || state.beaconActiveSec > 0;
+  const critPowered = target.armorBreakSec > 0;
   addBurstParticles(state, WORLD.WALL_X + 10, originY, critPowered ? 9 : 6, 'gilt');
 
   // 3-bolt Ming repeating crossbow salvo (primary deals hit; two flanking bolts add volley drama)
@@ -653,8 +653,7 @@ function applyBoltImpact(state: GameState, target: Vessel, critPowered: boolean)
     unmaskDecoy(state, target);
   }
 
-  const isCrit =
-    critPowered || target.armorBreakSec > 0 || target.litNow || state.beaconActiveSec > 0;
+  const isCrit = critPowered || target.armorBreakSec > 0;
   const dmg = isCrit ? ARMOR_BREAK_DMG_MULT : 1.0;
   state.lastHitDamage = dmg;
   state.lastHitCrit = isCrit;
@@ -1339,7 +1338,7 @@ export function stepGame(state: GameState, dtRaw: number): void {
           state.stars = 1;
         }
         state.pendingAudio.push({ type: 'victory' });
-      } else if (state.remainingSec <= 0 && (!stageHasBoss || state.bossDefeated)) {
+      } else if ((state.remainingSec <= 0 || waveClearedEarly) && (!stageHasBoss || state.bossDefeated)) {
         state.phase = 'defeat';
         state.sealRank = '失';
         state.stars = 0;

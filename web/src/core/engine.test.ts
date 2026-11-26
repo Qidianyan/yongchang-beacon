@@ -351,4 +351,60 @@ describe('《永昌烽灯》核心守望引擎', () => {
     expect(s2.stars).toBe(2);
     expect(s2.sealRank).toBe('乙');
   });
+
+  it('V4 边界与异常：Boss 未打断重炮扣血清连击、存活时锁定胜负、灯油不足拒燃、清波未达归航立即判负', () => {
+    // 1) Uninterrupted Boss cannon salvo deals -22 HP & resets combo; Stage 5 cannot win while Boss lives
+    const s5 = createGameState(CAMPAIGN_STAGES[4]);
+    s5.phase = 'playing';
+    s5.savedCount = CAMPAIGN_STAGES[4].minSaved;
+    s5.nextSpawnIdx = CAMPAIGN_STAGES[4].spawns.length;
+    s5.elapsedSec = CAMPAIGN_STAGES[4].durationSec + 1;
+    s5.comboCount = 6;
+    s5.comboMultiplier = 1.75;
+    s5.comboTimerSec = 8;
+
+    const boss = spawnVessel(s5, 'boss', 'north');
+    boss.x = 840;
+    boss.y = WORLD.TOWER_Y;
+    boss.bossChargeDuration = 1.0;
+    boss.bossChargeSec = 0.85;
+    stepSeconds(s5, 0.35);
+    expect(s5.fortressHp).toBe(78);
+    expect(s5.comboCount).toBe(0);
+    expect(s5.comboMultiplier).toBe(1);
+    expect(s5.phase).toBe('playing'); // Locked in sudden-death while Boss still lives!
+
+    // 2) Insufficient oil rejects fresh ignite & second linked ignite cleanly without negative oil
+    s5.oil = 10;
+    expect(igniteBeacon(s5, 'north')).toBe(false);
+    expect(s5.oil).toBe(10);
+    s5.oil = 22;
+    expect(igniteBeacon(s5, 'north')).toBe(true);
+    expect(s5.oil).toBe(4);
+    expect(igniteBeacon(s5, 'south')).toBe(false); // Needs 14 oil to link
+    expect(s5.oil).toBe(4);
+    expect(s5.beaconLinkSec).toBe(0);
+
+    // 3) Passive closed watergate (chain lock expired) reduces fireship hit from -28 to -8
+    const s4 = createGameState(CAMPAIGN_STAGES[3]);
+    s4.phase = 'playing';
+    toggleWatergate(s4, 'south');
+    s4.gateChainLockSec.south = 0; // Chain slam window expired
+    const fire = spawnVessel(s4, 'fireship', 'south');
+    fire.x = WORLD.WALL_X + 24;
+    fire.y = WORLD.SOUTH_GATE_Y;
+    stepSeconds(s4, 0.3);
+    expect(fire.alive).toBe(false);
+    expect(s4.fortressHp).toBe(92);
+
+    // 4) All waves cleared with insufficient savedCount immediately resolves defeat (no empty-sea soft-lock)
+    const s1 = createGameState(CAMPAIGN_STAGES[0]);
+    s1.phase = 'playing';
+    s1.elapsedSec = 25;
+    s1.savedCount = 1;
+    s1.nextSpawnIdx = CAMPAIGN_STAGES[0].spawns.length;
+    stepSeconds(s1, 0.15);
+    expect(s1.phase).toBe('defeat');
+    expect(s1.stars).toBe(0);
+  });
 });

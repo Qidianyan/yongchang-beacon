@@ -509,7 +509,7 @@ local function triggerBeacon(which)
     game.northBeaconSec = math.max(game.northBeaconSec, 7.2)
     game.southBeaconSec = math.max(game.southBeaconSec, 7.2)
     game.beaconActive = math.max(game.beaconActive, 7.2)
-    game.beaconLinkSec = 7.5
+    game.beaconLinkSec = 7.2
     game.beaconCd = math.max(game.beaconCd, 11.5)
     game.beaconWaveOn = true
     game.beaconWaveR = 34
@@ -633,7 +633,7 @@ local function triggerCrossbow(clickX, clickY)
   game.arrows = game.arrows - 1
   game.crossbowCd = (game.beaconLinkSec > 0) and 0.62 or 1.05
   playSfx("crossbow")
-  local critPow = (target.armorBreak > 0 or target.litNow or game.beaconActive > 0)
+  local critPow = (target.armorBreak > 0)
   local offsets = { { dy = 0, spd = 3.35, dmg = true }, { dy = -12, spd = 3.1, dmg = false }, { dy = 12, spd = 3.0, dmg = false } }
   for _, s in ipairs(offsets) do
     table.insert(game.bolts, {
@@ -666,7 +666,7 @@ local function applyBoltHit(v, critPow)
     return
   end
   if v.disguised then unmaskDecoy(v) end
-  local isCrit = critPow or v.armorBreak > 0 or v.litNow or game.beaconActive > 0
+  local isCrit = critPow or v.armorBreak > 0
   local dmg = isCrit and ARMOR_BREAK_DMG or 1.0
 
   if v.kind == "boss" then
@@ -863,8 +863,12 @@ function love.update(dt)
       game.endlessWave = game.endlessWave + 1
       local lane = (game.endlessWave % 2 == 0) and "north" or "south"
       local roll = game.endlessWave % 9
+      local bossAlreadyAlive = false
+      for _, v in ipairs(game.vessels) do
+        if v.alive and v.kind == "boss" then bossAlreadyAlive = true break end
+      end
       local kind = "raider"
-      if game.endlessWave % 16 == 0 then kind = "boss"
+      if game.endlessWave % 16 == 0 and (not bossAlreadyAlive) then kind = "boss"
       elseif roll == 1 or roll == 5 then kind = "merchant"
       elseif roll == 3 and game.endlessWave >= 3 then kind = "stealth"
       elseif roll == 4 and game.endlessWave >= 5 then kind = "decoy"
@@ -1083,6 +1087,17 @@ function love.update(dt)
   end
   game.bolts = nextBolts
 
+  -- Re-filter dead vessels killed by bolts on this tick & recompute live Boss status
+  local postBoltVessels = {}
+  local bossAliveNow = false
+  for _, v in ipairs(game.vessels) do
+    if v.alive then
+      table.insert(postBoltVessels, v)
+      if v.kind == "boss" then bossAliveNow = true end
+    end
+  end
+  game.vessels = postBoltVessels
+
   local nextParticles = {}
   for _, p in ipairs(game.particles) do
     p.x = p.x + p.vx * dt
@@ -1109,16 +1124,16 @@ function love.update(dt)
     for _, sp in ipairs(game.stage.spawns) do
       if sp.kind == "boss" then stageHasBoss = true break end
     end
-    local bossCleared = (not stageHasBoss) or (game.bossDefeated and not hasBoss)
+    local bossCleared = (not stageHasBoss) or (game.bossDefeated and not bossAliveNow)
     local cleared = (game.nextSpawn > #game.stage.spawns and #game.vessels == 0 and game.elapsed > 10)
-    if (game.remaining <= 0 or cleared) and not hasBoss then
+    if (game.remaining <= 0 or cleared) and not bossAliveNow then
       if game.saved >= game.stage.minSaved and bossCleared then
         game.phase = "victory"
         if game.fortressHp >= 85 and game.friendlyLost == 0 then game.stars = 3
         elseif game.fortressHp >= 55 then game.stars = 2
         else game.stars = 1 end
         stageStars[game.stage.id] = math.max(stageStars[game.stage.id] or 0, game.stars)
-      elseif game.remaining <= 0 and bossCleared then
+      elseif (game.remaining <= 0 or cleared) and bossCleared then
         game.stars = 0
         game.phase = "defeat"
       end
