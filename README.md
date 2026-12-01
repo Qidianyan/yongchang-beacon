@@ -74,4 +74,19 @@ npx tsc --noEmit && npm test && npm run build
 为兼顾通用开源分发与 **2026 OSGJ Dora 开源社区奖** 规则，本项目明确划分代码与非代码资产授权范围：
 - **项目源代码**：采用 **MIT OR AGPL-3.0-or-later** 双许可授权（其中 `dora-love2d/LICENSE` 明确采用 `GNU AGPL-3.0-or-later`，完全满足 Dora 开源社区奖要求）。
 - **团队原创非代码资产**（4K 封面、俯视海防地图、3 枚零白边透明精灵、实机截图、剧情文案、开发日志与 1080p 字幕预告片）：采用 **CC BY 4.0** 授权（[https://creativecommons.org/licenses/by/4.0/](https://creativecommons.org/licenses/by/4.0/)）。
-- **第三方版权美术/音频素材库占比**：**0%**（5 套核心视觉原画/精灵均在赛期内原创生成与手工去白边精修，游戏内音效与配乐 100% 程序化实时合成，详见 `materials/AI使用与素材声明.md`）。
+- **第三方版权美术/音频素材库占比**：**0%**（5 套核心视觉原画/精灵均在赛期内原创生成与手工去白边精修，游戏内音效与配乐 100% 程序化实时合成，详见 [`AI使用与素材声明.md`](./AI使用与素材声明.md)）。
+
+---
+
+## 六、第三方素材与 AIGC 使用声明
+
+### 第三方素材声明
+- **第三方美术 / 音频 / 字体素材**：**0%**。本作全部 5 套核心原画与透明精灵（`cover_16x9.png`、`fortress_map_bg.png`、`merchant_junk.png`、`raider_skiff.png`、`beacon_tower.png`）均在赛期内按明代黑大漆 × 朱砂木刻规范全新原创生成并手工去白边精修；游戏内全部五声音景与战鼓由 WebAudio API / LÖVE2D `love.sound.newSoundData` 实时程序化合成，未使用任何第三方版权图片、音频或商业闭源字体文件。
+- **第三方开源引擎与运行时**：Web/桌面版使用 TypeScript（Apache-2.0）、Vite（MIT）、Vitest（MIT）、Electron（MIT）；Windows 10/11 运行包与 Dora 兼容版使用 LÖVE2D v11.5（zlib 开源许可）。
+
+### AIGC 使用声明
+本项目在 16 天赛期内围绕官方主题「守 · 望」全新原创开发，如实披露 AIGC 工具与人工核验分工如下：
+- **原画与精灵贴图（AIGC 辅助 + 人工精修）**：使用 AI 原画生成管线按团队五色规范生成 5 套底稿，随后人工多轮构图筛选（精确对齐俯视城墙与双水门河道坐标）并编写 Flood-Fill 抗锯齿去白边脚本在 `#100D0C` 暗底逐张目检定稿。
+- **代码开发（AIGC 辅助编程 + 人工全量测试）**：使用 Antigravity AI 辅助 TypeScript / Lua 编码，全部核心玩法逻辑与数值平衡由团队设计，并通过 `tsc --noEmit`、16 项 Vitest 确定性单元测试（含全自动 5 关 3 星通关校验）及 `luaparse` LuaJIT 2.1 语法树校验。
+- **宣传片配音（AIGC 神经语音 + 人工校准）**：B 站实机演示视频旁白采用开源 `Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign` 生成，配乐为本地程序化民乐战鼓合成，人工对齐 `.srt` 字幕与 `-14 LUFS` 响度校准（游戏本体内 0 预录语音）。
+- 完整明细清单见仓库根目录 [`AI使用与素材声明.md`](./AI使用与素材声明.md)。
