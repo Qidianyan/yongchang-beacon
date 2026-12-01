@@ -3,6 +3,7 @@ import {
   createGameState,
   drainAudioEvents,
   fireCrossbow,
+  getComboMultiplier,
   igniteBeacon,
   nudgeAimAngle,
   ringAlarmBell,
@@ -281,11 +282,15 @@ function bootstrap(): void {
       ? state.stage.victoryInscription
       : state.stage.defeatInscription;
 
+    const peakComboMult = Math.max(
+      state.maxComboMultiplier,
+      getComboMultiplier(state.maxCombo)
+    );
     stageDialogStats.hidden = false;
     stageDialogStats.innerHTML = `
       <div class="stat-box"><span>归航入港</span><strong>${state.savedCount} 舟</strong></div>
       <div class="stat-box"><span>击沉倭舰</span><strong>${state.sunkCount} 艘</strong></div>
-      <div class="stat-box"><span>最高连击</span><strong>${state.maxCombo} 连 (${state.comboMultiplier.toFixed(2)}×)</strong></div>
+      <div class="stat-box"><span>最高连击</span><strong>${state.maxCombo} 连 (${peakComboMult.toFixed(2)}×)</strong></div>
       <div class="stat-box"><span>守夜功绩</span><strong>${state.score}</strong></div>
     `;
     stageDialogTip.textContent = isVictory

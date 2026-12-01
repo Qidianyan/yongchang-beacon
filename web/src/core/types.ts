@@ -230,6 +230,7 @@ export interface GameState {
   maxCombo: number;
   comboTimerSec: number;
   comboMultiplier: number;
+  maxComboMultiplier: number;
   stars: 0 | 1 | 2 | 3;
   savedCount: number;
   /** Total hostile vessels sunk/destroyed (kept strictly in sync with sunkCount) */

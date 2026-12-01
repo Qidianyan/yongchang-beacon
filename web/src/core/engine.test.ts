@@ -7,6 +7,7 @@ import {
   createGameState,
   drainAudioEvents,
   fireCrossbow,
+  getComboMultiplier,
   igniteBeacon,
   isFriendlyKind,
   isHostileKind,
@@ -691,5 +692,35 @@ describe('《永昌烽灯》核心守望引擎', () => {
     stepSeconds(s5, 0.15);
     expect(s5.phase).toBe('defeat');
     expect(s5.stars).toBe(0);
+  });
+
+  it('V6.2 峰值连击倍率在连击衰减清零后保持锁定且上限为 3.0x', () => {
+    expect(getComboMultiplier(0)).toBe(1);
+    expect(getComboMultiplier(2)).toBe(1.25);
+    expect(getComboMultiplier(16)).toBe(3.0);
+    expect(getComboMultiplier(30)).toBe(3.0);
+
+    const state = createGameState(CAMPAIGN_STAGES[0]);
+    state.phase = 'playing';
+    state.oil = 100;
+    // Sink 2 raiders consecutively to earn combo >= 2 (1.25x+)
+    for (let i = 0; i < 2; i++) {
+      const r = spawnVessel(state, 'raider', 'north');
+      r.x = 640 + i * 20;
+      r.y = WORLD.NORTH_GATE_Y;
+      setAimPoint(state, r.x, r.y);
+      stepSeconds(state, 0.2);
+      state.crossbowCooldown = 0;
+      expect(fireCrossbow(state)).toBe(true);
+      stepSeconds(state, 0.65);
+    }
+    expect(state.maxCombo).toBeGreaterThanOrEqual(2);
+    expect(state.maxComboMultiplier).toBeGreaterThanOrEqual(1.25);
+
+    // Let combo timer expire completely -> active combo resets to 1.00x while peak remains >= 1.25x
+    stepSeconds(state, 9.5);
+    expect(state.comboCount).toBe(0);
+    expect(state.comboMultiplier).toBe(1);
+    expect(state.maxComboMultiplier).toBeGreaterThanOrEqual(1.25);
   });
 });

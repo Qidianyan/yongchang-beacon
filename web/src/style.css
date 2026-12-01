@@ -391,7 +391,7 @@ body {
 .hud-top[hidden],
 .hud-bottom[hidden],
 .guide-ribbon[hidden] {
-  display: none;
+  display: none !important;
 }
 
 .title-bg-art {
@@ -832,9 +832,158 @@ button:disabled {
   transform: none;
 }
 
-@media (max-width: 960px) {
-  .hud-bottom {
+@media (max-width: 960px), (max-height: 540px) {
+  .scroll-shell {
+    align-items: stretch;
+    justify-items: stretch;
+    min-height: 100dvh;
+  }
+  .stage-frame {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    aspect-ratio: auto;
+    border-left: none;
+    border-right: none;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 6px;
+    overflow-y: auto;
+    overflow-x: clip;
+  }
+  .hud-top {
+    position: static;
+    order: 1;
+    background: var(--lacquer-panel);
+    border: 1px solid rgba(229, 184, 91, 0.34);
+    border-radius: 2px;
+    padding: 7px 9px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 8px;
+    z-index: 2;
+  }
+  .hud-chapter {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    gap: 7px;
+  }
+  .seal-tag {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+    flex: none;
+  }
+  .hud-chapter-text {
+    min-width: 0;
+  }
+  .hud-chapter-text strong {
+    font-size: 14px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-chapter-text span {
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-system {
+    grid-column: 2;
+    grid-row: 1;
+    flex: none;
+    gap: 5px;
+  }
+  .seal-btn {
+    padding: 5px 9px;
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .hud-metrics {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .metric-pill {
+    padding: 4px 7px;
+    font-size: 11px;
+    gap: 4px;
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .meter-track {
+    width: 36px;
+    height: 6px;
+    flex: none;
+  }
+  .metric-num {
+    font-size: 12px;
+  }
+  .guide-ribbon {
+    position: static;
+    transform: none;
+    order: 2;
+    width: 100%;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.4;
+    padding: 5px 10px;
+    font-size: 12px;
+    border-radius: 2px;
+    z-index: 2;
+  }
+  #game-canvas {
+    order: 3;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    flex: none;
+    border: 1px solid rgba(229, 184, 91, 0.38);
+    border-radius: 2px;
+  }
+  .hud-bottom {
+    position: static;
+    order: 4;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 2px 0 6px;
+    background: transparent;
+    z-index: 2;
+  }
+  .order-card {
+    padding: 7px 9px;
+    min-height: 52px;
+  }
+  .order-name {
+    font-size: 12.5px;
+  }
+  .order-sub {
+    font-size: 10px;
+  }
+  .title-overlay {
+    position: fixed;
+    inset: 0;
+    overflow-y: auto;
+    align-items: flex-start;
+    padding: 16px 14px 24px;
+  }
+  .title-cinema {
+    max-width: 100%;
+    padding: 0;
+    gap: 11px;
   }
   .chapter-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -844,21 +993,10 @@ button:disabled {
   }
 }
 
-@media (max-width: 760px) {
-  .title-overlay {
-    position: fixed;
-    inset: 0;
-    overflow-y: auto;
-    align-items: flex-start;
-    padding: 20px 16px 28px;
-  }
-  .title-cinema {
-    max-width: 100%;
-    padding: 0;
-    gap: 12px;
-  }
+@media (max-width: 560px) {
   .game-title {
-    font-size: 34px;
+    font-size: 32px;
+    letter-spacing: 0.14em;
   }
   .game-subtitle {
     font-size: 11px;
@@ -871,9 +1009,18 @@ button:disabled {
   }
   .title-lead {
     font-size: 13px;
-    line-height: 1.6;
+    line-height: 1.58;
   }
   .chapter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dialog-sheet {
+    padding: 18px 16px;
+  }
+  .dialog-title {
+    font-size: 21px;
+  }
+  .dialog-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .btn-primary,
@@ -881,6 +1028,200 @@ button:disabled {
   .btn-ghost {
     padding: 10px 14px;
     font-size: 14px;
+  }
+}
+
+@media (max-height: 540px) {
+  .stage-frame {
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    padding: 4px 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 212px;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "top top"
+      "guide controls"
+      "canvas controls";
+    gap: 4px 8px;
+  }
+  .hud-top {
+    grid-area: top;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px;
+  }
+  .hud-chapter {
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .seal-tag {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+  .hud-chapter-text strong {
+    font-size: 12.5px;
+    letter-spacing: 0.04em;
+  }
+  .hud-chapter-text span {
+    display: none;
+  }
+  .hud-metrics {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+  }
+  .metric-pill {
+    padding: 2px 6px;
+    font-size: 10.5px;
+    gap: 4px;
+    white-space: nowrap;
+    flex: 0 1 auto;
+  }
+  .meter-track {
+    width: 28px;
+    height: 5px;
+  }
+  .metric-num {
+    font-size: 11px;
+  }
+  .hud-system {
+    display: flex;
+    gap: 4px;
+    flex: none;
+  }
+  .seal-btn {
+    padding: 3px 8px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .guide-ribbon {
+    grid-area: guide;
+    padding: 3px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #game-canvas {
+    grid-area: canvas;
+    width: min(100%, calc((100dvh - 76px) * 16 / 9));
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: 16 / 9;
+    place-self: center;
+  }
+  .hud-bottom {
+    grid-area: controls;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: stretch;
+    gap: 4px;
+    padding: 0;
+    height: 100%;
+  }
+  .order-card {
+    padding: 5px 6px;
+    min-height: 0;
+    justify-content: center;
+    gap: 1px;
+  }
+  .order-key {
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  .order-name {
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .order-sub {
+    font-size: 9px;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .title-overlay {
+    padding: 12px 18px;
+  }
+  .title-cinema {
+    gap: 8px;
+  }
+  .game-title {
+    font-size: 28px;
+  }
+  .vermilion-chop {
+    width: 40px;
+    height: 40px;
+    font-size: 15px;
+  }
+  .title-lead {
+    font-size: 12px;
+    line-height: 1.48;
+  }
+  .chapter-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .chapter-chip {
+    padding: 6px 8px;
+  }
+  .dialog-sheet {
+    padding: 14px 18px;
+    max-height: 94dvh;
+  }
+  .dialog-title {
+    font-size: 20px;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+  }
+  .dialog-body {
+    font-size: 13px;
+    line-height: 1.55;
+    margin-bottom: 10px;
+  }
+  .dialog-tip {
+    padding: 8px 10px;
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+  .dialog-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 10px;
+  }
+  .stat-box {
+    padding: 6px 6px;
+  }
+  .stat-box strong {
+    font-size: 15px;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost {
+    padding: 8px 14px;
+    font-size: 13.5px;
+  }
+}
+
+@media (max-height: 540px) and (max-width: 740px) {
+  .hud-chapter-text {
+    display: none;
+  }
+  .stage-frame {
+    grid-template-columns: minmax(0, 1fr) 186px;
+  }
+  .chapter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

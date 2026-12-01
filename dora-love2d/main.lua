@@ -272,6 +272,9 @@ local function bumpCombo(basePts)
   if game.comboCount > game.maxCombo then game.maxCombo = game.comboCount end
   game.comboTimer = 9.0
   game.comboMult = math.min(3.0, 1.0 + math.floor(game.comboCount / 2) * 0.25)
+  if game.comboMult > (game.maxComboMult or 1.0) then
+    game.maxComboMult = game.comboMult
+  end
   game.score = game.score + math.floor(basePts * game.comboMult + 0.5)
 end
 
@@ -425,6 +428,7 @@ local function startStage(stageIdx)
     maxCombo = 0,
     comboTimer = 0,
     comboMult = 1.0,
+    maxComboMult = 1.0,
     stars = 0,
     saved = 0,
     defeated = 0,
@@ -1146,12 +1150,18 @@ function love.update(dt)
           if v.alive and v.x <= WALL_X - 8 and gateOpen then
             v.alive = false
             if isFriendly(v.kind) then
+              local oilGain = (v.kind == "merchant") and 18 or 13
+              local pts = (v.kind == "merchant") and 160 or 125
               game.saved = game.saved + 1
-              game.oil = math.min(100, game.oil + 16)
-              bumpCombo(150)
+              game.oil = math.min(100, game.oil + oilGain)
+              bumpCombo(pts)
+              if game.stage.endless then
+                game.fortressHp = math.min(100, game.fortressHp + 3)
+              end
               playSfx("saved")
               addParticles(WALL_X - 10, v.y, 12, C.malachiteG)
-              addNotice("Merchant Safe in Harbor! +16 Oil", C.malachiteG)
+              addNotice(string.format("%s Safe in Harbor! +%d Oil",
+                v.kind == "merchant" and "Merchant" or "Fisher", oilGain), C.malachiteG)
             else
               local dmg = (v.kind == "barge" and 30) or (v.kind == "fireship" and 28) or 22
               game.fortressHp = math.max(0, game.fortressHp - dmg)
@@ -1244,6 +1254,7 @@ function love.update(dt)
     if (game.remaining <= 0 or cleared) and not bossAliveNow then
       if game.saved >= game.stage.minSaved and bossCleared then
         game.phase = "victory"
+        game.score = game.score + math.floor(game.fortressHp * 6 + game.oil * 2 + game.maxCombo * 30 + 0.5)
         if game.fortressHp >= 85 and game.friendlyLost == 0 then game.stars = 3
         elseif game.fortressHp >= 55 then game.stars = 2
         else game.stars = 1 end
@@ -1256,6 +1267,73 @@ function love.update(dt)
   end
 end
 
+local STAGE_SHORT_NAMES = {
+  "Ch.1 First Beacon",
+  "Ch.2 Twin Reef",
+  "Ch.3 Fog Decoys",
+  "Ch.4 Iron Chain",
+  "Ch.5 Typhoon Boss",
+  "6: Endless Watch",
+}
+
+local UI = {
+  topMute  = { x = 1002, y = 6, w = 84, h = 34 },
+  topPause = { x = 1094, y = 6, w = 86, h = 34 },
+  topQuit  = { x = 1188, y = 6, w = 78, h = 34 },
+  botCmds = {
+    { id = "beam",   x = 14,   y = 666, w = 202, h = 50 },
+    { id = "ngate",  x = 224,  y = 666, w = 202, h = 50 },
+    { id = "sgate",  x = 434,  y = 666, w = 202, h = 50 },
+    { id = "salvo",  x = 644,  y = 666, w = 202, h = 50 },
+    { id = "bell",   x = 854,  y = 666, w = 202, h = 50 },
+    { id = "beacon", x = 1064, y = 666, w = 202, h = 50 },
+  },
+  titleStages = {},
+  titleStart = { x = 350, y = 424, w = 260, h = 48 },
+  titleMute  = { x = 626, y = 424, w = 136, h = 48 },
+  titleQuit  = { x = 778, y = 424, w = 152, h = 48 },
+  pauseResume  = { x = 256, y = 376, w = 180, h = 48 },
+  pauseRestart = { x = 452, y = 376, w = 180, h = 48 },
+  pauseTitle   = { x = 648, y = 376, w = 184, h = 48 },
+  pauseQuit    = { x = 848, y = 376, w = 176, h = 48 },
+  endNext  = { x = 326, y = 398, w = 240, h = 48 },
+  endTitle = { x = 582, y = 398, w = 190, h = 48 },
+  endQuit  = { x = 788, y = 398, w = 166, h = 48 },
+}
+for i = 1, 6 do
+  UI.titleStages[i] = { x = 212 + (i - 1) * 144, y = 326, w = 136, h = 72 }
+end
+
+local function hitRect(wx, wy, r)
+  return wx >= r.x and wx <= (r.x + r.w) and wy >= r.y and wy <= (r.y + r.h)
+end
+
+local function toggleBeamMode()
+  game.beamMode = (game.beamMode == "narrow") and "wide" or "narrow"
+  playSfx("gate")
+  addNotice(game.beamMode == "wide" and "Beam: WIDE SWEEP" or "Beam: NARROW FOCUS", C.giltBright)
+end
+
+local function drawUiButton(r, label, subLabel, fillC, borderC, textC)
+  local fc = fillC or C.lacquerMid
+  local bc = borderC or C.gilt
+  local tc = textC or C.ivory
+  love.graphics.setColor(fc[1], fc[2], fc[3], fc[4] or 0.94)
+  love.graphics.rectangle("fill", r.x, r.y, r.w, r.h, 3, 3)
+  love.graphics.setColor(bc[1], bc[2], bc[3], bc[4] or 0.92)
+  love.graphics.rectangle("line", r.x, r.y, r.w, r.h, 3, 3)
+  love.graphics.setFont(fonts.small)
+  if subLabel and subLabel ~= "" then
+    love.graphics.setColor(tc[1], tc[2], tc[3], 1)
+    love.graphics.printf(label, r.x + 6, r.y + 7, r.w - 12, "center")
+    love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], 0.95)
+    love.graphics.printf(subLabel, r.x + 6, r.y + 26, r.w - 12, "center")
+  else
+    love.graphics.setColor(tc[1], tc[2], tc[3], 1)
+    love.graphics.printf(label, r.x + 6, r.y + math.floor((r.h - 14) * 0.5), r.w - 12, "center")
+  end
+end
+
 local function screenToWorld(sx, sy)
   local w, h = love.graphics.getDimensions()
   return sx * (WORLD_W / w), sy * (WORLD_H / h)
@@ -1264,18 +1342,66 @@ end
 function love.mousemoved(x, y)
   if game.phase ~= "playing" then return end
   local wx, wy = screenToWorld(x, y)
+  if wy <= 48 or wy >= 662 then return end
   game.targetAngle = clamp(math.atan2(wy - TOWER_Y, math.max(24, wx - TOWER_X)), -1.05, 1.05)
 end
 
 function love.mousepressed(x, y, button)
   local wx, wy = screenToWorld(x, y)
-  if game.phase == "title" then startStage(1) return end
-  if game.phase == "victory" then startStage(game.stageIdx < #STAGES and (game.stageIdx + 1) or 6) return end
-  if game.phase == "defeat" then startStage(game.stageIdx) return end
+  if game.phase == "title" then
+    for i = 1, 6 do
+      if hitRect(wx, wy, UI.titleStages[i]) then
+        startStage(i)
+        return
+      end
+    end
+    if hitRect(wx, wy, UI.titleStart) then startStage(1) return end
+    if hitRect(wx, wy, UI.titleMute) then muted = not muted return end
+    if hitRect(wx, wy, UI.titleQuit) then love.event.quit() return end
+    return
+  end
+  if game.phase == "paused" then
+    if hitRect(wx, wy, UI.pauseResume) then game.phase = "playing" return end
+    if hitRect(wx, wy, UI.pauseRestart) then startStage(game.stageIdx) return end
+    if hitRect(wx, wy, UI.pauseTitle) then game.phase = "title" return end
+    if hitRect(wx, wy, UI.pauseQuit) then love.event.quit() return end
+    return
+  end
+  if game.phase == "victory" or game.phase == "defeat" then
+    if hitRect(wx, wy, UI.endNext) then
+      if game.phase == "victory" then
+        startStage(game.stageIdx < #STAGES and (game.stageIdx + 1) or 6)
+      else
+        startStage(game.stageIdx)
+      end
+      return
+    end
+    if hitRect(wx, wy, UI.endTitle) then game.phase = "title" return end
+    if hitRect(wx, wy, UI.endQuit) then love.event.quit() return end
+    return
+  end
   if game.phase ~= "playing" then return end
 
+  if hitRect(wx, wy, UI.topMute) then muted = not muted return end
+  if hitRect(wx, wy, UI.topPause) then game.phase = "paused" return end
+  if hitRect(wx, wy, UI.topQuit) then love.event.quit() return end
+
+  for _, cmd in ipairs(UI.botCmds) do
+    if hitRect(wx, wy, cmd) then
+      if cmd.id == "beam" then toggleBeamMode()
+      elseif cmd.id == "ngate" then toggleGate("north")
+      elseif cmd.id == "sgate" then toggleGate("south")
+      elseif cmd.id == "salvo" then triggerCrossbow()
+      elseif cmd.id == "bell" then triggerBell()
+      elseif cmd.id == "beacon" then triggerBeacon() end
+      return
+    end
+  end
+
+  if wy <= 48 or wy >= 662 then return end
+
   if button == 2 then
-    game.beamMode = game.beamMode == "narrow" and "wide" or "narrow"
+    toggleBeamMode()
     return
   end
   if wx <= WALL_X + 38 then
@@ -1288,7 +1414,10 @@ function love.mousepressed(x, y, button)
 end
 
 function love.touchpressed(_, x, y)
-  love.mousemoved(x, y)
+  local wx, wy = screenToWorld(x, y)
+  if game.phase == "playing" and wy > 48 and wy < 662 then
+    love.mousemoved(x, y)
+  end
   love.mousepressed(x, y, 1)
 end
 
@@ -1316,19 +1445,22 @@ function love.keypressed(key)
   end
   if game.phase == "paused" then
     if key == "space" or key == "p" or key == "return" then game.phase = "playing"
-    elseif key == "r" then startStage(game.stageIdx) end
+    elseif key == "r" then startStage(game.stageIdx)
+    elseif key == "t" then game.phase = "title" end
     return
   end
   if game.phase == "victory" then
-    if key == "return" or key == "space" then startStage(game.stageIdx < #STAGES and (game.stageIdx + 1) or 6) end
+    if key == "return" or key == "space" then startStage(game.stageIdx < #STAGES and (game.stageIdx + 1) or 6)
+    elseif key == "t" then game.phase = "title" end
     return
   end
   if game.phase == "defeat" then
-    if key == "return" or key == "space" or key == "r" then startStage(game.stageIdx) end
+    if key == "return" or key == "space" or key == "r" then startStage(game.stageIdx)
+    elseif key == "t" then game.phase = "title" end
     return
   end
 
-  if key == "q" then game.beamMode = game.beamMode == "narrow" and "wide" or "narrow"
+  if key == "q" then toggleBeamMode()
   elseif key == "1" then toggleGate("north")
   elseif key == "2" then toggleGate("south")
   elseif key == "f" then triggerCrossbow()
@@ -1348,7 +1480,7 @@ function love.gamepadpressed(_, button)
   elseif button == "x" then toggleGate("north")
   elseif button == "b" then toggleGate("south")
   elseif button == "y" then triggerBeacon()
-  elseif button == "leftshoulder" then game.beamMode = game.beamMode == "narrow" and "wide" or "narrow"
+  elseif button == "leftshoulder" then toggleBeamMode()
   elseif button == "rightshoulder" then triggerBell()
   elseif button == "start" then game.phase = "paused" end
 end
@@ -1416,14 +1548,6 @@ function love.draw()
     end
 
     local halfA, range = getBeamParams()
-    love.graphics.setBlendMode("add")
-    love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], 0.24)
-    love.graphics.arc("fill", TOWER_X, TOWER_Y, range, game.beamAngle - halfA, game.beamAngle + halfA)
-    if game.beaconActive > 0 then
-      love.graphics.setColor(C.vermilion[1], C.vermilion[2], C.vermilion[3], 0.18)
-      love.graphics.rectangle("fill", WALL_X, 0, WORLD_W - WALL_X, WORLD_H)
-    end
-    love.graphics.setBlendMode("alpha")
 
     -- Vessels (4 hostile types + friendlies + Stage 5 Flagship Boss)
     local activeBoss = nil
@@ -1497,6 +1621,73 @@ function love.draw()
         end
       end
     end
+
+    -- Dynamic Sea Fog Mask (STAGES[].fogAlpha) carved by Copper-Mirror Beam & Dual Mountain Beacons
+    local beaconClear = (game.beaconLinkSec > 0) and 0.72
+      or (game.beaconActive > 0 and math.min(0.65, game.beaconActive * 0.22) or 0)
+    local baseFog = math.max(0.14, (game.stage.fogAlpha or 0.72) - beaconClear)
+    love.graphics.stencil(function()
+      love.graphics.arc("fill", TOWER_X, TOWER_Y, range * 1.06, game.beamAngle - halfA * 1.24, game.beamAngle + halfA * 1.24)
+      love.graphics.circle("fill", WALL_X + 20, NORTH_GATE_Y, 146)
+      love.graphics.circle("fill", WALL_X + 20, SOUTH_GATE_Y, 146)
+      if game.northBeaconSec > 0 then
+        love.graphics.arc("fill", BEACON_N.x, BEACON_N.y, 680, -0.35, 0.78)
+      end
+      if game.southBeaconSec > 0 then
+        love.graphics.arc("fill", BEACON_S.x, BEACON_S.y, 680, -0.78, 0.35)
+      end
+      if game.beaconLinkSec > 0 then
+        love.graphics.ellipse("fill", WORLD_W * 0.56, TOWER_Y, 480, 260)
+      end
+    end, "replace", 1, false)
+    love.graphics.stencil(function()
+      love.graphics.arc("fill", TOWER_X, TOWER_Y, range, game.beamAngle - halfA, game.beamAngle + halfA)
+      love.graphics.circle("fill", WALL_X + 20, NORTH_GATE_Y, 92)
+      love.graphics.circle("fill", WALL_X + 20, SOUTH_GATE_Y, 92)
+      if game.northBeaconSec > 0 then
+        love.graphics.arc("fill", BEACON_N.x, BEACON_N.y, 500, -0.22, 0.62)
+      end
+      if game.southBeaconSec > 0 then
+        love.graphics.arc("fill", BEACON_S.x, BEACON_S.y, 500, -0.62, 0.22)
+      end
+      if game.beaconLinkSec > 0 then
+        love.graphics.ellipse("fill", WORLD_W * 0.54, TOWER_Y, 360, 190)
+      end
+    end, "replace", 2, true)
+
+    local fogSpan = WORLD_W - WALL_X
+    love.graphics.setStencilTest("equal", 0)
+    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], baseFog)
+    love.graphics.rectangle("fill", WALL_X - 16, 0, fogSpan + 16, WORLD_H)
+    for fi = 1, 14 do
+      local fx = WALL_X + 40 + ((fi * 151 - clockSec * (13 + (fi % 4) * 5)) % fogSpan)
+      local fy = 70 + ((fi * 113) % (WORLD_H - 140))
+      local fr = 95 + (fi % 4) * 28
+      love.graphics.setColor(C.mist[1], C.mist[2], C.mist[3], 0.14 * baseFog)
+      love.graphics.circle("fill", fx, fy, fr)
+    end
+    love.graphics.setStencilTest("equal", 1)
+    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], baseFog * 0.42)
+    love.graphics.rectangle("fill", WALL_X - 16, 0, fogSpan + 16, WORLD_H)
+    love.graphics.setStencilTest()
+
+    -- Additive Volumetric Copper-Mirror Cone & Dual Mountain Beacon Searchlight Sectors
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], 0.22)
+    love.graphics.arc("fill", TOWER_X, TOWER_Y, range * 0.96, game.beamAngle - halfA, game.beamAngle + halfA)
+    if game.northBeaconSec > 0 then
+      love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.20)
+      love.graphics.arc("fill", BEACON_N.x, BEACON_N.y, 520, -0.22, 0.62)
+    end
+    if game.southBeaconSec > 0 then
+      love.graphics.setColor(C.vermilionG[1], C.vermilionG[2], C.vermilionG[3], 0.20)
+      love.graphics.arc("fill", BEACON_S.x, BEACON_S.y, 520, -0.62, 0.22)
+    end
+    if game.beaconActive > 0 then
+      love.graphics.setColor(C.vermilion[1], C.vermilion[2], C.vermilion[3], 0.12)
+      love.graphics.rectangle("fill", WALL_X, 0, WORLD_W - WALL_X, WORLD_H)
+    end
+    love.graphics.setBlendMode("alpha")
 
     -- Boss red cannon telegraph beam & dual-phase health bar
     if activeBoss then
@@ -1650,70 +1841,111 @@ function love.draw()
       love.graphics.printf("YONGCHANG TRIUMPH!\nFLAGSHIP BOSS DEFEATED", WORLD_W * 0.5 - 140, WORLD_H * 0.5 - 26, 280, "center")
     end
 
-    -- Top & bottom black-lacquer HUD bars
-    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.92)
+    if game.stage.hasStorm then
+      love.graphics.setColor(C.ivory[1], C.ivory[2], C.ivory[3], 0.16)
+      for ri = 1, 36 do
+        local rx = ((ri * 137 - clockSec * 420) % WORLD_W)
+        local ry = ((ri * 89 + clockSec * 680) % WORLD_H)
+        love.graphics.line(rx, ry, rx - 14, ry + 26)
+      end
+    end
+
+    -- Top & bottom black-lacquer HUD bars with full clickable touch/mouse controls
+    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.93)
     love.graphics.rectangle("fill", 0, 0, WORLD_W, 46)
-    love.graphics.rectangle("fill", 0, WORLD_H - 38, WORLD_W, 38)
+    love.graphics.rectangle("fill", 0, WORLD_H - 58, WORLD_W, 58)
     love.graphics.setFont(fonts.body)
     love.graphics.setColor(C.ivory)
+    local savedStr = game.stage.endless and tostring(game.saved) or (game.saved .. "/" .. game.stage.minSaved)
     love.graphics.print(
       string.format(
-        "%s | HP:%d | Oil:%d | Saved:%d/%d | Sunk:%d | Combo:%dx(%.2f) | Time:%ds",
-        game.stage.name, math.floor(game.fortressHp), math.floor(game.oil),
-        game.saved, game.stage.minSaved, game.sunkCount, game.comboCount, game.comboMult, math.ceil(game.remaining)
+        "Ch.%d | HP:%d | Oil:%d | Saved:%s | Sunk:%d | Combo:%dx(%.2fx) | %ds",
+        game.stage.id, math.floor(game.fortressHp), math.floor(game.oil),
+        savedStr, game.sunkCount, game.comboCount, game.comboMult,
+        game.stage.endless and math.floor(game.elapsed) or math.ceil(game.remaining)
       ),
-      16, 14
+      14, 14
     )
-    love.graphics.setFont(fonts.small)
-    love.graphics.setColor(C.gilt)
-    love.graphics.print(
-      string.format(
-        "[Mouse/W/S] Aim(+35%% Break)  [Q] Beam:%s  [1/2] IronChain Gates  [F/Click] Salvo  [R] Bell  [E x2] Link Beacons  [Space] Pause  [Esc] Quit",
-        game.beamMode
-      ),
-      16, WORLD_H - 25
-    )
+    drawUiButton(UI.topMute, muted and "[M] Muted" or "[M] Sound", nil, C.lacquerMid, C.gilt, C.ivory)
+    drawUiButton(UI.topPause, "[Space] Pause", nil, C.lacquerMid, C.gilt, C.ivory)
+    drawUiButton(UI.topQuit, "[Esc] Quit", nil, C.vermilionD, C.giltBright, C.ivory)
+
+    local nGateTxt = game.gateChainLock.north > 0 and "CHAIN LOCK" or (game.gates.north and "OPEN" or "CLOSED")
+    local sGateTxt = game.gateChainLock.south > 0 and "CHAIN LOCK" or (game.gates.south and "OPEN" or "CLOSED")
+    local salvoTxt = game.crossbowCd > 0 and string.format("CD %.1fs", game.crossbowCd) or string.format("%d/%d Ready", game.arrows, game.maxArrows)
+    local bellTxt = game.bellCd > 0 and string.format("CD %ds", math.ceil(game.bellCd)) or "Ready"
+    local oneLit = (game.northBeaconSec > 0) ~= (game.southBeaconSec > 0)
+    local beaconTxt = game.beaconLinkSec > 0 and string.format("Linked %ds", math.ceil(game.beaconLinkSec))
+      or (oneLit and "Link 14 Oil" or (game.beaconCd > 0 and string.format("CD %ds", math.ceil(game.beaconCd)) or "18 Oil"))
+
+    drawUiButton(UI.botCmds[1], "[Q] Beam Mode", game.beamMode == "wide" and "WIDE" or "NARROW", C.lacquerMid, C.gilt, C.ivory)
+    drawUiButton(UI.botCmds[2], "[1] North Gate", nGateTxt, game.gates.north and { 0.09, 0.21, 0.14, 0.94 } or { 0.33, 0.09, 0.06, 0.94 }, game.gates.north and C.malachiteG or C.vermilionG, C.ivory)
+    drawUiButton(UI.botCmds[3], "[2] South Gate", sGateTxt, game.gates.south and { 0.09, 0.21, 0.14, 0.94 } or { 0.33, 0.09, 0.06, 0.94 }, game.gates.south and C.malachiteG or C.vermilionG, C.ivory)
+    drawUiButton(UI.botCmds[4], "[F] Crossbow", salvoTxt, C.lacquerMid, C.vermilionG, C.ivory)
+    drawUiButton(UI.botCmds[5], "[R] Alarm Bell", bellTxt, C.lacquerMid, C.gilt, C.ivory)
+    drawUiButton(UI.botCmds[6], "[E] Beacons", beaconTxt, C.lacquerMid, C.giltBright, C.ivory)
   end
 
   if game.phase ~= "playing" then
-    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.88)
-    love.graphics.rectangle("fill", 180, 165, 920, 390)
+    love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], 0.90)
+    love.graphics.rectangle("fill", 180, 145, 920, 430)
     love.graphics.setColor(C.gilt)
-    love.graphics.rectangle("line", 180, 165, 920, 390)
+    love.graphics.rectangle("line", 180, 145, 920, 430)
     love.graphics.setColor(C.vermilion)
-    love.graphics.rectangle("line", 188, 173, 904, 374)
+    love.graphics.rectangle("line", 188, 153, 904, 414)
 
     love.graphics.setFont(fonts.title)
     love.graphics.setColor(C.ivory)
     if game.phase == "title" then
-      love.graphics.printf("BEACON OF YONGCHANG (V6 Final)", 200, 205, 880, "center")
+      love.graphics.printf("BEACON OF YONGCHANG (v6.2)", 200, 178, 880, "center")
       love.graphics.setFont(fonts.body)
       love.graphics.setColor(C.gilt)
-      love.graphics.printf("2026 OSGJ Watch & Guard | Fog Armor-Break + Linked Beacons + 4 Enemy Classes + Flagship Boss", 200, 270, 880, "center")
+      love.graphics.printf("2026 OSGJ Watch & Guard | Dynamic Sea Fog + Linked Beacons + 4 Enemy Classes + Flagship Boss", 200, 232, 880, "center")
       love.graphics.setColor(C.ivory)
-      love.graphics.printf(
-        "Press [Enter/Click] to begin Stage 1, or [1]-[5] for Chapters 1-5, [6] for Endless Watch.\nDouble-press [E] to ignite Linked Beacons! Press [Esc] to quit cleanly.",
-        220, 335, 840, "center"
-      )
+      love.graphics.printf("Select Chapter (1-5) or Endless (6) by Click/Touch or Keys [1]-[6]:", 220, 278, 840, "center")
+      for i = 1, 6 do
+        local st = stageStars[i] or 0
+        local sub = (i <= 5) and (st > 0 and string.rep("*", st) or "Tap to Play") or "Endless"
+        drawUiButton(UI.titleStages[i], STAGE_SHORT_NAMES[i], sub, C.lacquerMid, i == 6 and C.malachiteG or C.gilt, C.ivory)
+      end
+      drawUiButton(UI.titleStart, "Start Watch (Ch.1)", nil, C.vermilionD, C.giltBright, C.ivory)
+      drawUiButton(UI.titleMute, muted and "[M] Muted" or "[M] Sound", nil, C.lacquerMid, C.gilt, C.ivory)
+      drawUiButton(UI.titleQuit, "Quit (Esc)", nil, C.lacquerMid, C.vermilionG, C.ivory)
+      love.graphics.setFont(fonts.small)
+      love.graphics.setColor(C.mist)
+      love.graphics.printf("Supports Mouse, Touch, Keyboard, and Gamepad (KTR). Double-press [E] to ignite Linked Beacons.", 210, 502, 860, "center")
     elseif game.phase == "paused" then
-      love.graphics.printf("WATCH PAUSED", 200, 240, 880, "center")
+      love.graphics.printf("WATCH PAUSED", 200, 210, 880, "center")
       love.graphics.setFont(fonts.body)
-      love.graphics.printf("Press [Space/Enter] to Resume | [R] Restart Stage | [Esc] Quit Game", 220, 330, 840, "center")
+      love.graphics.setColor(C.gilt)
+      love.graphics.printf("Sea fog held in stillness. Resume defense, restart chapter, return to chapters, or quit cleanly.", 220, 282, 840, "center")
+      drawUiButton(UI.pauseResume, "Resume [Space]", nil, C.vermilionD, C.giltBright, C.ivory)
+      drawUiButton(UI.pauseRestart, "Restart [R]", nil, C.lacquerMid, C.gilt, C.ivory)
+      drawUiButton(UI.pauseTitle, "Stages / Title [T]", nil, C.lacquerMid, C.gilt, C.ivory)
+      drawUiButton(UI.pauseQuit, "Quit [Esc]", nil, C.lacquerMid, C.vermilionG, C.ivory)
     elseif game.phase == "victory" then
       local starTxt = string.rep("*", game.stars) .. string.rep("-", 3 - game.stars)
-      love.graphics.printf("DAWN BREAKS - YONGCHANG SECURE! [" .. starTxt .. "]", 200, 230, 880, "center")
+      love.graphics.printf("DAWN BREAKS - YONGCHANG SECURE! [" .. starTxt .. "]", 200, 210, 880, "center")
       love.graphics.setFont(fonts.body)
+      love.graphics.setColor(C.giltBright)
       love.graphics.printf(
-        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] for Next Stage", game.saved, game.sunkCount, game.maxCombo, game.score),
-        220, 320, 840, "center"
+        string.format("Saved: %d | Sunk: %d | Max Combo: %d (%.2fx) | Score: %d", game.saved, game.sunkCount, game.maxCombo, game.maxComboMult or 1.0, game.score),
+        220, 294, 840, "center"
       )
+      drawUiButton(UI.endNext, game.stageIdx < #STAGES and "Next Stage [Enter]" or "Endless Watch [Enter]", nil, C.vermilionD, C.giltBright, C.ivory)
+      drawUiButton(UI.endTitle, "Stage Select [T]", nil, C.lacquerMid, C.gilt, C.ivory)
+      drawUiButton(UI.endQuit, "Quit [Esc]", nil, C.lacquerMid, C.vermilionG, C.ivory)
     elseif game.phase == "defeat" then
-      love.graphics.printf("BEACON DIMMED - FORTRESS BREACHED", 200, 230, 880, "center")
+      love.graphics.printf("BEACON DIMMED - FORTRESS BREACHED", 200, 210, 880, "center")
       love.graphics.setFont(fonts.body)
+      love.graphics.setColor(C.vermilionG)
       love.graphics.printf(
-        string.format("Saved: %d | Sunk: %d | Max Combo: %d | Score: %d\nPress [Enter/Click] to Retry Stage", game.saved, game.sunkCount, game.maxCombo, game.score),
-        220, 320, 840, "center"
+        string.format("Saved: %d | Sunk: %d | Max Combo: %d (%.2fx) | Score: %d", game.saved, game.sunkCount, game.maxCombo, game.maxComboMult or 1.0, game.score),
+        220, 294, 840, "center"
       )
+      drawUiButton(UI.endNext, "Retry Stage [Enter]", nil, C.vermilionD, C.giltBright, C.ivory)
+      drawUiButton(UI.endTitle, "Stage Select [T]", nil, C.lacquerMid, C.gilt, C.ivory)
+      drawUiButton(UI.endQuit, "Quit [Esc]", nil, C.lacquerMid, C.vermilionG, C.ivory)
     end
   end
 

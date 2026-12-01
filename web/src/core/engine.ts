@@ -84,6 +84,7 @@ export function createGameState(stage: StageConfig): GameState {
     maxCombo: 0,
     comboTimerSec: 0,
     comboMultiplier: 1,
+    maxComboMultiplier: 1,
     stars: 0,
     savedCount: 0,
     defeatedCount: 0,
@@ -126,11 +127,16 @@ function triggerShake(state: GameState, duration: number, dirX = 0, dirY = 0): v
   state.shakeDirY = dirY;
 }
 
+export function getComboMultiplier(comboCount: number): number {
+  return Math.min(3.0, 1 + Math.floor(Math.max(0, comboCount) / 2) * 0.25);
+}
+
 function bumpCombo(state: GameState, basePoints: number): number {
   state.comboCount += 1;
   state.maxCombo = Math.max(state.maxCombo, state.comboCount);
   state.comboTimerSec = 9.0;
-  state.comboMultiplier = Math.min(3.0, 1 + Math.floor(state.comboCount / 2) * 0.25);
+  state.comboMultiplier = getComboMultiplier(state.comboCount);
+  state.maxComboMultiplier = Math.max(state.maxComboMultiplier, state.comboMultiplier);
   const gained = Math.round(basePoints * state.comboMultiplier);
   state.score += gained;
   return gained;
