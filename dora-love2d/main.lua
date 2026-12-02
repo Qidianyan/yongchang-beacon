@@ -1346,7 +1346,8 @@ function love.mousemoved(x, y)
   game.targetAngle = clamp(math.atan2(wy - TOWER_Y, math.max(24, wx - TOWER_X)), -1.05, 1.05)
 end
 
-function love.mousepressed(x, y, button)
+function love.mousepressed(x, y, button, istouch)
+  if istouch then return end
   local wx, wy = screenToWorld(x, y)
   if game.phase == "title" then
     for i = 1, 6 do
@@ -1813,17 +1814,20 @@ function love.draw()
     for _, n in ipairs(game.notices) do
       local alpha = clamp(n.ttl / (n.maxTtl * 0.38), 0, 1)
       local ny = NOTICE_SLOT_Y[n.slot] or NOTICE_SLOT_Y[1]
+      local textW = math.max(336, fonts.small:getWidth(n.text) + 16)
+      local boxW = textW + 12
+      local boxX = math.min(WORLD_W - 14 - boxW, NOTICE_LANE_X - boxW * 0.5)
       if n.stamp then
         love.graphics.setColor(C.vermilionD[1], C.vermilionD[2], C.vermilionD[3], alpha * 0.94)
-        love.graphics.rectangle("fill", NOTICE_LANE_X - 110, ny - 13, 220, 26)
+        love.graphics.rectangle("fill", boxX, ny - 13, boxW, 26)
         love.graphics.setColor(C.giltBright[1], C.giltBright[2], C.giltBright[3], alpha)
-        love.graphics.rectangle("line", NOTICE_LANE_X - 110, ny - 13, 220, 26)
-        love.graphics.printf(n.text, NOTICE_LANE_X - 106, ny - 7, 212, "center")
+        love.graphics.rectangle("line", boxX, ny - 13, boxW, 26)
+        love.graphics.printf(n.text, boxX + 6, ny - 7, textW, "center")
       else
         love.graphics.setColor(C.lacquer[1], C.lacquer[2], C.lacquer[3], alpha * 0.88)
-        love.graphics.rectangle("fill", NOTICE_LANE_X - 110, ny - 12, 220, 24)
+        love.graphics.rectangle("fill", boxX, ny - 12, boxW, 24)
         love.graphics.setColor(n.tone[1], n.tone[2], n.tone[3], alpha)
-        love.graphics.printf(n.text, NOTICE_LANE_X - 106, ny - 7, 212, "center")
+        love.graphics.printf(n.text, boxX + 6, ny - 7, textW, "center")
       end
     end
 

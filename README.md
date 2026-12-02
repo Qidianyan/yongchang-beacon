@@ -87,6 +87,6 @@ npx tsc --noEmit && npm test && npm run build
 ### AIGC 使用声明
 本项目在 16 天赛期内围绕官方主题「守 · 望」全新原创开发，如实披露 AIGC 工具与人工核验分工如下：
 - **原画与精灵贴图（AIGC 辅助 + 人工精修）**：使用 AI 原画生成管线按团队五色规范生成 5 套底稿，随后人工多轮构图筛选（精确对齐俯视城墙与双水门河道坐标）并编写 Flood-Fill 抗锯齿去白边脚本在 `#100D0C` 暗底逐张目检定稿。
-- **代码开发（AIGC 辅助编程 + 人工全量测试）**：使用 Antigravity AI 辅助 TypeScript / Lua 编码，全部核心玩法逻辑与数值平衡由团队设计，并通过 `tsc --noEmit`、16 项 Vitest 确定性单元测试（含全自动 5 关 3 星通关校验）及 `luaparse` LuaJIT 2.1 语法树校验。
+- **代码开发（AIGC 辅助编程 + 人工全量测试）**：使用 Antigravity AI 辅助 TypeScript / Lua 编码，全部核心玩法逻辑与数值平衡由团队设计，并通过 `tsc --noEmit`、17 项 Vitest 确定性单元测试（含全自动 5 关 3 星通关校验）及 `luaparse` LuaJIT 2.1 语法树校验。
 - **宣传片配音（AIGC 神经语音 + 人工校准）**：B 站实机演示视频旁白采用开源 `Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign` 生成，配乐为本地程序化民乐战鼓合成，人工对齐 `.srt` 字幕与 `-14 LUFS` 响度校准（游戏本体内 0 预录语音）。
 - 完整明细清单见仓库根目录 [`AI使用与素材声明.md`](./AI使用与素材声明.md)。
